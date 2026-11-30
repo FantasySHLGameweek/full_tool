@@ -719,7 +719,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
 <aside class="ad-slot" data-slot="footer" aria-label="Annons" hidden></aside>
 <section id="selftest" class="card hidden"></section>
 
-<p class="foot">Fantasy Rinken v2.2.7 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
+<p class="foot">Fantasy Rinken v2.2.8 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
 </main>
 
 <dialog id="shareDlg" class="sharedlg">
@@ -746,6 +746,13 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       <button class="primary" id="go" type="submit">Hämta</button>
     </form>
   </details>
+  <div id="guestBox" class="hidden" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">
+    <b>Jämför mot en annan liga (gästliga)</b>
+    <p class="small muted" style="margin:4px 0 8px">Skriv ligakoden (siffrorna i ligans adress). Ditt lag läggs in fiktivt, så att du ser din placering och kan jämföra dig mot ligans lag. Namnet hämtas automatiskt.</p>
+    <div class="row"><label>Ligakod<input id="guestId" inputmode="numeric" size="8" placeholder="t.ex. 9838"></label><label class="grow">Eget namn (valfritt)<input id="guestName" maxlength="60" placeholder="hämtas automatiskt"></label><button type="button" id="guestAdd" class="primary">Lägg till</button></div>
+    <div id="guestMsg" class="small" style="margin-top:6px"></div>
+    <div id="guestList" style="margin-top:6px"></div>
+  </div>
   <button id="shareBtn" type="button" class="primary hidden" style="margin-top:10px" title="Visa QR-kod och länk till ligan">📱 Dela / QR</button>
   <div class="small muted" style="margin-top:12px">Sparat på den här datorn: <span id="savedInfo">inget</span> · <button type="button" id="forgetBtn" class="linkbtn">Glöm mig</button></div>
   <form method="dialog" style="text-align:right;margin-top:12px"><button>Stäng</button></form>
@@ -1001,6 +1008,19 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       .sort(function (a, b) { return a.name.localeCompare(b.name, 'sv'); });
   }
   var MAX_LEAGUE_TEAMS = 120;
+  // Gästliga: ditt lag läggs in fiktivt i en liga du inte är med i. Placeringarna räknas om för alla lag (lika poäng = samma placering).
+  // Förra veckans placering = placering på totalpoäng minus omgångens poäng.
+  function addFictive(teams, me) {
+    var all = (teams || []).filter(function (t) { return !me || t.user_code !== me.user_code; }).map(function (t) { return Object.assign({}, t); });
+    if (!me) return all;
+    all.push(Object.assign({}, me, { fictive: true }));
+    var tot = function (t) { return Number(t.total_points) || 0; }, before = function (t) { return tot(t) - (Number(t.points) || 0); };
+    all.forEach(function (t) {
+      t.rank = 1 + all.filter(function (o) { return tot(o) > tot(t); }).length;
+      t.previous_rank = 1 + all.filter(function (o) { return before(o) > before(t); }).length;
+    });
+    return all.sort(function (a, b) { return a.rank - b.rank; });
+  }
 
   // För sökning: gemener, utan diakritiska tecken (å→a, ö→o, é→e), ett mellanslag mellan orden.
   function fold(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
@@ -1545,6 +1565,11 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     t('höjdpunkter: bäst med delad plats', [wh.best.value, wh.best.teams], [50, ['A', 'C']]);
     t('höjdpunkter: sämst, lyft, tapp', [wh.worst.teams, wh.rise.value, wh.fall.teams], [['B'], 2, ['B']]);
     t('höjdpunkter: bänk, avdrag, bästa byte', [wh.bench.teams, wh.penalty.value, wh.transfer.teams], [['A', 'B'], 20, ['A']]);
+    var gf = addFictive([{ user_code: 'a', total_points: 300, points: 40, rank: 1 }, { user_code: 'b', total_points: 250, points: 70, rank: 2 }, { user_code: 'c', total_points: 250, points: 10, rank: 2 }],
+      { user_code: 'me', total_points: 260, points: 50, rank: 7 });
+    t('gästliga: mitt lag läggs in med beräknad placering, lika poäng delar placering', gf.map(function (x) { return x.user_code + x.rank + (x.fictive ? '*' : ''); }), ['a1', 'me2*', 'b3', 'c3']);
+    t('gästliga: förra veckans placering = total minus omgångens poäng', gf.map(function (x) { return x.user_code + x.previous_rank; }), ['a1', 'me3', 'b4', 'c2']);
+    t('gästliga: utan mitt lag är listan oförändrad', addFictive([{ user_code: 'a', rank: 5 }], null).map(function (x) { return x.rank; }), [5]);
     t('orsak till multiplikator: kapten, kort, ordinarie, bänk, utanför kortet', [multReason('C', 'L1', 2, ''), multReason(null, 'L1', 2, 'Toppa laget'), multReason('C', 'L1', 2, 'Anfall'), multReason(null, 'GK', 1, ''), multReason(null, 'BENCH', 0, ''), multReason(null, 'L2', 0, 'Toppa laget')],
       ['kapten', 'kort: Toppa laget', 'kapten (kort: Anfall)', 'ordinarie', '', 'utanför kortet Toppa laget']);
     // Händelser: bara ägda spelare, borttagna rader och 0 p bort, Impact-tecken, sortering, svenska namn
@@ -1935,7 +1960,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
 
   var FSL = { SCORING: SCORING, breakdownRows: breakdownRows, mergeOfficial: mergeOfficial, snIndex: snIndex, snLookup: snLookup, mmss: mmss, qrMatrix: qrMatrix, qrSvg: qrSvg, stripSensitive: stripSensitive, CARDS: CARDS, normCard: normCard, activeCard: activeCard, usedCards: usedCards, seasonCards: seasonCards, flattenLineup: flattenLineup,
     posClass: posClass, ageAt: ageAt, computeMultiplier: computeMultiplier, effectiveMultiplier: effectiveMultiplier, basePoints: basePoints,
-    prepareTeam: prepareTeam, inferCard: inferCard, transfersDiff: transfersDiff, transferGain: transferGain, transferPenalty: transferPenalty, pickMyTeam: pickMyTeam, ownership: ownership, impact: impact, rivalPlayers: rivalPlayers, weekHighlights: weekHighlights, multReason: multReason, feedSlim: feedSlim, feedRows: feedRows, matchProbs: matchProbs, modelGame: modelGame, blendOdds: blendOdds, planSide: planSide, gkPoints: gkPoints, fdr: fdr, expPoints: expPoints, fold: fold, squadPolicy: squadPolicy, ageTag: ageTag, priceTier: priceTier, chooseLeague: chooseLeague, rivalCompare: rivalCompare,
+    prepareTeam: prepareTeam, inferCard: inferCard, transfersDiff: transfersDiff, transferGain: transferGain, transferPenalty: transferPenalty, pickMyTeam: pickMyTeam, ownership: ownership, impact: impact, rivalPlayers: rivalPlayers, weekHighlights: weekHighlights, multReason: multReason, addFictive: addFictive, feedSlim: feedSlim, feedRows: feedRows, matchProbs: matchProbs, modelGame: modelGame, blendOdds: blendOdds, planSide: planSide, gkPoints: gkPoints, fdr: fdr, expPoints: expPoints, fold: fold, squadPolicy: squadPolicy, ageTag: ageTag, priceTier: priceTier, chooseLeague: chooseLeague, rivalCompare: rivalCompare,
     parseShare: parseShare, parseAnyInput: parseAnyInput, buildShareQuery: buildShareQuery, customLeagues: customLeagues, searchTeams: searchTeams, MAX_LEAGUE_TEAMS: MAX_LEAGUE_TEAMS, makeDemo: makeDemo, selftest: selftest };
   root.FSL = FSL;
   if (typeof module !== 'undefined' && module.exports) module.exports = FSL;
@@ -1952,7 +1977,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
   // Utgåva: bygg.py sätter window.FR_EDITION = 'full' i din egen version (alla funktioner). Utan den: publik (GitHub/kompisar).
   var SE_TZ = 'Europe/Stockholm'; // alla tider visas i svensk tid, oavsett besökarens dator
   var FULL = window.FR_EDITION === 'full';
-  var FEATURES = { impact: false, nameSearch: false, rival: false, share: false, schedule: FULL, seasonNext: FULL, rivals: FULL, planner: FULL, feed: FULL };
+  var FEATURES = { impact: false, nameSearch: false, rival: false, share: false, schedule: FULL, seasonNext: FULL, rivals: FULL, planner: FULL, feed: FULL, guest: FULL };
   // Användningsstatistik (bara publika utgåvan, när bygg.json har "goatcounter"): ett GET-anrop (bild) till GoatCounter
   // med LAGNAMN och liga när någon tar fram sitt lag. Aldrig user_code, inga cookies. Högst en gång per lag och webbläsarsession.
   var STATS = typeof window.FR_STATS === 'string' && /^[a-z0-9-]{2,50}$/.test(window.FR_STATS) ? window.FR_STATS : null;
@@ -2015,6 +2040,15 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
   // Angavs koden som eget lag-ID är kodens lag ditt i alla ligor.
   function getOwn() { try { return localStorage.getItem('fsl-own') || ''; } catch (e) { return ''; } }
   function setOwn(uc) { try { if (uc) localStorage.setItem('fsl-own', uc); else localStorage.removeItem('fsl-own'); } catch (e) { /* ignoreras */ } }
+  // Gästligor (fullversionen): ligor du inte är med i, där ditt lag läggs in fiktivt. Sparas lokalt (fsl-, rensas av Glöm mig).
+  function getGuests() {
+    try {
+      var v = JSON.parse(localStorage.getItem('fsl-guest') || '[]');
+      return Array.isArray(v) ? v.filter(function (g) { return g && /^\d{1,9}$/.test(String(g.id)); }).map(function (g) { return { id: String(g.id), name: String(g.name || ('Liga ' + g.id)).slice(0, 80) }; }) : [];
+    } catch (e) { return []; }
+  }
+  function setGuests(list) { try { localStorage.setItem('fsl-guest', JSON.stringify(list)); } catch (e) { /* ignoreras */ } }
+  function isGuest(id) { return !!FEATURES.guest && !!id && getGuests().some(function (g) { return g.id === String(id); }); }
   function getLeagueName(id) { try { return id ? localStorage.getItem('fsl-lname:' + id) || '' : ''; } catch (e) { return ''; } }
   function setLeagueName(id, name) { try { if (id && name && !S.demo) localStorage.setItem('fsl-lname:' + id, name); } catch (e) { /* ignoreras */ } }
   // Vilken liga appen kan söka i utan att fråga: senast använda kod/liga, annars kompisfilens förinställning.
@@ -2163,13 +2197,14 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     var list = (S.leagues || []).slice();
     if (S.league && !list.some(function (l) { return l.id === S.league; })) list.unshift({ id: S.league, name: S.leagueName || 'Liga ' + S.league });
     var big = S.big || getBig();
-    $('#leagueSel').innerHTML = (S.league ? '' : '<option value="" selected disabled>Välj liga…</option>') + list.map(function (l) { return '<option value="' + esc(l.id) + '">' + esc(l.name) + (big[l.id] ? ' (för stor, ' + big[l.id] + ' lag)' : '') + '</option>'; }).join('');
+    $('#leagueSel').innerHTML = (S.league ? '' : '<option value="" selected disabled>Välj liga…</option>') + list.map(function (l) { return '<option value="' + esc(l.id) + '">' + esc(l.name) + (big[l.id] ? ' (för stor, ' + big[l.id] + ' lag)' : '') + '</option>'; }).join('') +
+      (FEATURES.guest ? '<option value="__guest">+ Lägg till gästliga…</option>' : '');
     $('#leagueSel').value = S.league;
-    $('#leagueSel').classList.toggle('hidden', list.length < 2); // bara en liga (t.ex. låst sida): namnet står redan under rubriken
+    $('#leagueSel').classList.toggle('hidden', list.length < 2 && !FEATURES.guest); // bara en liga (t.ex. låst sida): namnet står redan under rubriken
   }
   function openSettings() {
     if (document.body.classList.contains('landing')) return;
-    renderWho();
+    renderWho(); if (typeof renderGuests === 'function') renderGuests();
     var d = $('#settingsDlg'); if (!d.open) openDlg(d);
   }
   // Dialoger (spelarkort, inställningar): sidan bakom rullar inte medan de är öppna. Stängs med ✕, Stäng, Esc eller klick utanför.
@@ -2435,6 +2470,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
         if (token !== S.token) return 'stop';
         var all = listOf(resultOf(rl));
         S.leagues = FSL.customLeagues(all);
+        if (FEATURES.guest) getGuests().forEach(function (g) { if (!S.leagues.some(function (l) { return l.id === g.id; })) S.leagues.push({ id: g.id, name: g.name + ' (gäst)', guest: true, gname: g.name }); });
         if (!S.league) {
           var ch = FSL.chooseLeague(getHome(), DEFAULT_LEAGUE, S.leagues, getBig()); // DEFAULT_LEAGUE bara om bygg.json har "default_league"
           if (ch.pick) { renderLeagueSelect(); renderLeaguePicker(S.leagues); setStatus(''); return 'stop'; } // första gången: besökaren väljer
@@ -2445,7 +2481,8 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
         }
         if (!S.league) { openSettings(); setMsg(S.leagues.length ? 'Alla kodens ligor är för stora för att hämta lag för lag. Ange ett Liga-ID.' : 'Koden är inte med i någon egen liga. Ange ett Liga-ID.', 'err'); setStatus(''); return 'stop'; }
         var hit = all.filter(function (l) { return String(l.id) === S.league; })[0];
-        S.leagueName = hit && hit.name ? String(hit.name) : '';
+        var gHit = !hit && isGuest(S.league) ? getGuests().filter(function (g) { return g.id === S.league; })[0] : null;
+        S.leagueName = hit && hit.name ? String(hit.name) : gHit ? gHit.name + ' (gäst)' : '';
         setLeagueName(S.league, S.leagueName);
         if (FEATURES.share) $('#shareBtn').classList.remove('hidden');
         renderLeagueName(); renderLeagueSelect();
@@ -2493,6 +2530,34 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     }
     return listOf(res);
   }
+  // Gästliga: ditt lag (user_code S.uc) hämtas ur tabellen i en av dina egna ligor, samma omgång. Förvald liga först.
+  function guestHomeIds() {
+    var ids = (S.leagues || []).filter(function (l) { return !l.guest; }).map(function (l) { return l.id; }), h = getHome();
+    return ids.sort(function (a, b) { return (b === h) - (a === h); }).slice(0, 3);
+  }
+  function guestMeFrom(r) { return r && r.status === 200 ? listOf(resultOf(r)).filter(function (t) { return t.user_code === S.uc; })[0] || null : null; }
+  function guestMeCached(round) {
+    var ids = guestHomeIds();
+    for (var i = 0; i < ids.length; i++) { var m = guestMeFrom(cacheGet('/leagues/' + ids[i] + '/teams', teamsParams(round))); if (m) return m; }
+    return null;
+  }
+  function guestMeFetch(round) {
+    var ids = guestHomeIds(), i = 0;
+    var next = function () {
+      if (i >= ids.length) return Promise.resolve(null);
+      var id = ids[i++], params = teamsParams(round);
+      var page = function (p) { // tabellen kan vara uppdelad i sidor: bläddra tills ditt lag hittas (högst 10 sidor)
+        return apiGet('/leagues/' + id + '/teams', Object.assign({}, params, { page: p }), { fresh: true, store: p === 1, done: Number(round.points_processed) === 1 }).then(function (r) {
+          var me = guestMeFrom(r); if (me) return me;
+          var last = r && r.status === 200 ? Number((resultOf(r) || {}).last_page) || 1 : 0;
+          return p < last && p < 10 ? page(p + 1) : next();
+        });
+      };
+      return page(1);
+    };
+    return next();
+  }
+  function guestWrap(teams, me) { return isGuest(S.league) && me ? FSL.addFictive(teams, me) : teams; }
   // Hela ligatabellen i ett anrop (per_page=100). Skulle servern ändå dela upp i sidor hämtas resten.
   function fetchTeams(round) {
     var params = teamsParams(round);
@@ -2568,7 +2633,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       var lagWanted = opts.lag || getLag(S.league);
       var byName = lagWanted ? FSL.pickMyTeam(S.teams, { lag: lagWanted }) : null;
       if (opts.ownCode && !S.demo) setOwn(S.uc);
-      var byCode = (opts.ownCode || getOwn() === S.uc) && teamOf(S.uc) ? S.uc : (opts.team && teamOf(opts.team) ? opts.team : (S.myUc && teamOf(S.myUc) ? S.myUc : null));
+      var byCode = (opts.ownCode || getOwn() === S.uc || isGuest(S.league)) && teamOf(S.uc) ? S.uc : (opts.team && teamOf(opts.team) ? opts.team : (S.myUc && teamOf(S.myUc) ? S.myUc : null));
       S.myUc = byName || byCode || null; // inget gissat lag: saknas valet visas sökningen
       S.confirmed = !!S.myUc;
       if (S.confirmed) { setLag(S.league, teamName(S.myUc)); trackTeam(); }
@@ -2583,7 +2648,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       var ct = cacheGet(teamsPath(), teamsParams(round));
       if (ct) {
         try {
-          applyTeams(checkTeams(ct));
+          applyTeams(guestWrap(checkTeams(ct), guestMeCached(round)));
           S.teams.forEach(function (t) {
             var rl = cacheGet(LU_PATH, rParams(S.roundNo, t.user_code));
             if (rl) S.entries[t.user_code] = buildEntry(t.user_code, round, rl, cacheGet(PU_PATH, rParams(S.roundNo, t.user_code)));
@@ -2597,7 +2662,10 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     var finalTeams = !opts.force && processed && hadCache && !!cacheFinal(teamsPath(), teamsParams(round));
     if (!finalTeams) setSync('busy', hadCache ? cacheTime(teamsPath(), teamsParams(round)) : 0);
     // Steg 2: ligatabellen (hoppas över för en klar omgång som redan finns sparad).
-    var teamsP = finalTeams ? Promise.resolve(S.teams) : fetchTeams(round);
+    var teamsP = (finalTeams ? Promise.resolve(S.teams) : fetchTeams(round)).then(function (teams) {
+      if (!teams || !isGuest(S.league) || teams.some(function (t) { return t.fictive; })) return teams;
+      return guestMeFetch(round).then(function (me) { if (!me) S.guestNoMe = true; return guestWrap(teams, me); }); // ditt lag i gästligan
+    });
     return teamsP.then(function (teams) {
       if (!teams || token !== S.token) return;
       setSync('ok', finalTeams ? cacheTime(teamsPath(), teamsParams(round)) : Date.now());
@@ -3030,7 +3098,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
         if (e.players.length !== 15) meta.push(e.players.length + '/15 spelare');
       } else meta.push(e ? esc(e.err || 'ej tillgängligt') : 'hämtas…');
       var out = '<div class="lrow' + (t.user_code === S.myUc ? ' me' : '') + '"><div class="lt"><div class="rk"><b class="' + dir + '">' + esc(byGw ? pos[t.user_code] : t.rank) + '</b>' + mv + '</div>' +
-        '<div class="tn"><button class="name" data-expand="' + esc(t.user_code) + '">' + esc(t.team_name) + (owner ? ' <span class="owner">(' + esc(owner) + ')</span>' : '') + '</button><div class="meta">' + meta.join(' · ') + '</div></div>' +
+        '<div class="tn"><button class="name" data-expand="' + esc(t.user_code) + '">' + esc(t.team_name) + (owner ? ' <span class="owner">(' + esc(owner) + ')</span>' : '') + (t.fictive ? ' <span class="pn-mine">du · fiktivt</span>' : '') + '</button><div class="meta">' + meta.join(' · ') + '</div></div>' +
         '<div class="gwp">' + intPts(t.points) + '</div><div class="tot">' + intPts(t.total_points) + '</div></div>';
       if (S.expanded[t.user_code]) out += teamExpand(t.user_code);
       return out + '</div>';
@@ -3039,7 +3107,10 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       var on = S.sort === key;
       return '<button class="sortbtn' + (on ? ' on' : '') + '" data-sort="' + key + '" style="text-align:' + align + '" aria-pressed="' + on + '" title="' + (on ? (S.sortAsc ? 'Minst först – tryck för mest först' : 'Mest först – tryck för minst först') : 'Sortera') + '">' + label + (on ? (S.sortAsc ? ' ▲' : ' ▼') : '') + '</button>';
     };
-    el.innerHTML = '<div class="card" style="padding:12px 0 4px"><div style="display:flex;justify-content:space-between;align-items:center;padding:0 14px 10px;gap:8px"><h2 style="margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+    var guestNote = isGuest(S.league) ? '<div class="card small" style="border-color:#a9c3ec55">' + (S.teams.some(function (t) { return t.fictive; })
+      ? '<b>Gästliga:</b> du är inte med i den här ligan. Ditt lag är inlagt <b>fiktivt</b>, och alla placeringar är omräknade med ditt lag med (lika poäng delar placering). Imp, Impact och Rivalernas spelare jämför dig mot ligans lag.'
+      : '<b>Gästliga:</b> ditt lag hittades inte i tabellen för dina egna ligor, så det kunde inte läggas in. Ligans lag visas som vanligt.') + '</div>' : '';
+    el.innerHTML = guestNote + '<div class="card" style="padding:12px 0 4px"><div style="display:flex;justify-content:space-between;align-items:center;padding:0 14px 10px;gap:8px"><h2 style="margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
       esc(S.leagueName || 'Liga ' + S.league) + '</h2><span class="small muted" style="white-space:nowrap">' + done + '/' + S.teams.length + ' lag</span></div>' +
       '<div class="lt hd"><div>Plac.</div><div>Lag</div>' + sb('gw', 'Omg', 'right') + sb('rank', 'Totalt', 'right') + '</div>' + rows + '</div>' +
       '<p class="small muted" style="text-align:center">Tryck på <b>Omg</b> för veckans topplista eller <b>Totalt</b> för tabellen. Tryck på ett lag för att se truppen.</p>';
@@ -4174,10 +4245,70 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
   $('#lName').addEventListener('input', function () { clearTimeout(landTimer); landTimer = setTimeout(function () { landingSearch(true); }, 350); });
   $('#round').addEventListener('change', function () { var t = ++S.token; S.games = {}; loadRound(Number(this.value), t, { team: S.myUc }); });
   $('#leagueSel').addEventListener('change', function () {
+    if (this.value === '__guest') { this.value = S.league; renderGuests(); openSettings(); var gi = $('#guestId'); if (gi) setTimeout(function () { gi.focus(); }, 50); return; }
     $('#league').value = this.value;
     S.myUc = null; S.rivalUc = null; S.sort = 'rank';
     start({});
   });
+  // Gästligor: lägg till (kontrollerar ligan och hämtar namnet), öppna och ta bort.
+  function renderGuests() {
+    var box = $('#guestBox'); if (!box) return;
+    box.classList.toggle('hidden', !FEATURES.guest);
+    if (!FEATURES.guest) return;
+    var list = getGuests();
+    $('#guestList').innerHTML = list.length ? list.map(function (g) {
+      return '<div class="minirow"><div class="who"><b>' + esc(g.name) + '</b><div class="meta">ligakod ' + esc(g.id) + (g.id === S.league ? ' · visas nu' : '') + '</div></div>' +
+        '<div class="val" style="display:flex;gap:6px">' + (g.id === S.league ? '' : '<button type="button" data-guestopen="' + esc(g.id) + '">Öppna</button>') + '<button type="button" data-guestdel="' + esc(g.id) + '" aria-label="Ta bort ' + esc(g.name) + '">✕</button></div></div>';
+    }).join('') : '<p class="small muted" style="margin:0">Inga gästligor än.</p>';
+  }
+  function guestMsg(t, err) { var m = $('#guestMsg'); if (m) { m.textContent = t; m.className = 'small' + (err ? ' neg' : ' muted'); } }
+  function openLeague(id) { closeSettings(); $('#league').value = id; S.myUc = null; S.rivalUc = null; S.sort = 'rank'; S.guestNoMe = false; start({}); }
+  function guestAdd() {
+    var id = String($('#guestId').value || '').replace(/\D/g, ''), own = String($('#guestName').value || '').trim().slice(0, 60);
+    if (!/^\d{1,9}$/.test(id)) { guestMsg('Skriv ligakoden med siffror, t.ex. 9838.', true); return; }
+    if ((S.leagues || []).some(function (l) { return l.id === id && !l.guest; })) { guestMsg('Du är redan med i den ligan – välj den i listan uppe till höger.', true); return; }
+    var round = S.rounds.filter(isLocked).slice(-1)[0];
+    if (!round || !S.uc) { guestMsg('Hämta ditt lag först.', true); return; }
+    $('#guestAdd').disabled = true; guestMsg('Kontrollerar ligan…');
+    var finish = function () { $('#guestAdd').disabled = false; };
+    apiGet('/leagues/' + id + '/teams', { page: 1, per_page: 100, game_round_id: round.id != null ? round.id : round.game_round_number, user_code: S.uc }, { fresh: true }).then(function (r) {
+      if (!r || r.status !== 200) { finish(); guestMsg(r && r.status === 404 ? 'Ligan finns inte.' : 'Ligan gick inte att läsa (' + apiErrText(r) + ')', true); return; }
+      var res = resultOf(r) || {}, teams = listOf(res);
+      if (!teams.length) { finish(); guestMsg('Ligan har inga lag.', true); return; }
+      if (Number(res.total) > FSL.MAX_LEAGUE_TEAMS) { finish(); guestMsg('Ligan har ' + res.total + ' lag – för stor (högst ' + FSL.MAX_LEAGUE_TEAMS + ').', true); return; }
+      // Namnet: Fantasy SHL visar inte ligan direkt, men den finns i ett medlemslags ligalista. Bara namnet tas, inget annat ur listan sparas.
+      var nameP = own ? Promise.resolve(own) : (function () {
+        guestMsg('Hämtar ligans namn…');
+        var params = { per_page: 1000, user_code: teams[0].user_code };
+        return apiGet('/leagues', params, {}).then(function (rl) {
+          delete mem['/leagues?' + qs(params)]; // listan innehåller andra ligors uppgifter: behålls inte
+          var hit = rl && rl.status === 200 ? listOf(resultOf(rl)).filter(function (l) { return String(l.id) === id; })[0] : null;
+          return hit && hit.name ? String(hit.name).slice(0, 80) : 'Liga ' + id;
+        });
+      })();
+      return nameP.then(function (name) {
+        finish();
+        var list = getGuests().filter(function (g) { return g.id !== id; }); list.push({ id: id, name: name }); setGuests(list);
+        $('#guestId').value = ''; $('#guestName').value = '';
+        guestMsg('Lade till ' + name + ' (' + (res.total || teams.length) + ' lag). Öppnar…');
+        openLeague(id);
+      });
+    }).catch(function () { finish(); guestMsg('Något gick fel. Försök igen.', true); });
+  }
+  $('#guestAdd').addEventListener('click', guestAdd);
+  $('#guestId').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); guestAdd(); } });
+  $('#guestList').addEventListener('click', function (ev) {
+    var o = ev.target.closest('[data-guestopen]'), d = ev.target.closest('[data-guestdel]');
+    if (o) { openLeague(o.getAttribute('data-guestopen')); return; }
+    if (d) {
+      var id = d.getAttribute('data-guestdel');
+      setGuests(getGuests().filter(function (g) { return g.id !== id; }));
+      S.leagues = (S.leagues || []).filter(function (l) { return !(l.guest && l.id === id); });
+      if (S.league === id) { var h = getHome() || ((S.leagues || []).filter(function (l) { return !l.guest; })[0] || {}).id || ''; openLeague(h); return; }
+      renderGuests(); renderLeagueSelect();
+    }
+  });
+  renderGuests();
   (function () { // sidhuvudet krymper något när man rullat ner
     var hb = document.querySelector('.appbar'), on = false;
     // Olika gränser för att krympa (>120 px) och växa (<20 px): annars kan höjdändringen studsa sidan fram och tillbaka så att den inte går att rulla.
