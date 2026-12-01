@@ -1,13 +1,14 @@
 # GitHub Actions: bevakar SHL:s matchuppställningar och sparar data/lineups.json (fullversionens repo).
-# SHL släpper uppställningen 60–90 minuter före nedsläpp. Jobbet startar var 15:e minut; finns en match som börjar
-# inom 95 minuter och saknar uppställning stannar det kvar och kontrollerar varannan minut (högst 14 minuter per körning).
-# Annars avslutas det direkt. Bara öppen matchstatistik från shl.se, högst ett anrop per sekund.
+# SHL släpper uppställningen 60–90 minuter före nedsläpp. GitHub startar schemalagda jobb ofta långt efter utsatt tid,
+# så jobbet startas fyra gånger per dag och stannar kvar i upp till 5,5 timmar: det sover tills 95 minuter före varje
+# match, kontrollerar sedan varannan minut och sparar + pushar varje uppställning direkt när den finns.
+# Finns inga matcher inom tiden avslutas det på några sekunder. Bara öppen matchstatistik från shl.se, högst ett anrop per sekund.
 # Läggs i repot som .github/workflows/lineups.yml. Kräver Workflow permissions = "Read and write permissions".
 name: Matchuppställningar
 
 on:
   schedule:
-    - cron: "*/15 * * * *"   # GitHub kan fördröja körningen några minuter
+    - cron: "0 8,11,14,17 * * *"   # UTC; körningarna överlappar så att en försenad start inte gör något
   workflow_dispatch: {}
 
 permissions:
@@ -20,20 +21,21 @@ concurrency:
 jobs:
   watch:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 345
     steps:
       - uses: actions/checkout@v5
       - name: Bevaka matchuppställningar
-        run: python3 statnet_sync.py --lineups data/lineups.json --watch-min 14
-      - name: Spara om något ändrats
+        run: |
+          git config user.name "lineup-bot"
+          git config user.email "lineup-bot@users.noreply.github.com"
+          python3 statnet_sync.py --lineups data/lineups.json --watch-min 330 --commit
+      - name: Spara om något ändrats (gamla matcher rensade)
         run: |
           if git diff --quiet -- data/lineups.json && git ls-files --error-unmatch data/lineups.json >/dev/null 2>&1; then
             echo "Oförändrat."
           else
-            git config user.name "lineup-bot"
-            git config user.email "lineup-bot@users.noreply.github.com"
             git add data/lineups.json
             git commit -m "Matchuppställningar uppdaterade"
-            git pull --rebase --autostash || true   # Statnet- och planeringsjobben kan ha pushat under tiden
+            git pull --rebase --autostash || true
             git push
           fi

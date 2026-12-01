@@ -17,6 +17,7 @@ Används av
 Bara GET, högst ett anrop per sekund, bara öppen matchstatistik (inga lag, koder eller personuppgifter).
 """
 import argparse
+import subprocess
 import datetime as dt
 import json
 import os
@@ -290,22 +291,27 @@ def _start(g):
         return None
 
 
-def watch_lineups(fetch, prev=None, watch_min=14, now_fn=None, sleep=time.sleep, clock=time.time):
-    """Bevakar matchuppställningar: för matcher som börjar inom LINEUP_WINDOW_MIN minuter och saknar uppställning
-    hämtas player-stats varannan minut, tills någon ny uppställning hittas eller watch_min minuter har gått.
-    Returnerar innehållet till data/lineups.json (gamla matcher rensas bort)."""
+def watch_lineups(fetch, prev=None, watch_min=14, now_fn=None, sleep=time.sleep, clock=time.time, on_found=None):
+    """Bevakar matchuppställningar i högst watch_min minuter. Matcher vars bevakningsfönster (LINEUP_WINDOW_MIN minuter
+    före nedsläpp) öppnar under tiden väntas in; inom fönstret hämtas player-stats varannan minut tills uppställningen finns.
+    on_found(data) anropas varje gång nya uppställningar hittats (t.ex. spara och pusha direkt); utan on_found avslutas
+    bevakningen vid första fyndet. Returnerar innehållet till data/lineups.json (gamla matcher rensas bort)."""
     now_fn = now_fn or (lambda: dt.datetime.now(dt.timezone.utc))
     now = now_fn()
     lus = {u: v for u, v in ((prev or {}).get("lineups") or {}).items()
            if _start(v) is None or _start(v) > now - dt.timedelta(minutes=30)}
-    sched = fetch(SCHEDULE).get("gameInfo") or []
+    result = lambda: {"version": 1, "source": "Statnet AB via shl.se", "updated": now_fn().strftime("%Y-%m-%dT%H:%M:%SZ"), "lineups": dict(lus)}
+    sched, sched_at = fetch(SCHEDULE).get("gameInfo") or [], clock()
     end = clock() + watch_min * 60
+    win = dt.timedelta(minutes=LINEUP_WINDOW_MIN)
     while True:
         now = now_fn()
-        pending = [g for g in sched if g.get("state") == "pre-game" and g.get("uuid") not in lus and _start(g)
-                   and now < _start(g) <= now + dt.timedelta(minutes=LINEUP_WINDOW_MIN)]
-        if not pending:
+        left = dt.timedelta(seconds=max(0, end - clock()))
+        upcoming = [g for g in sched if g.get("state") == "pre-game" and g.get("uuid") not in lus and _start(g)
+                    and now < _start(g) and _start(g) - win <= now + left]
+        if not upcoming:
             break
+        pending = [g for g in upcoming if _start(g) - win <= now]
         found = False
         for g in pending:
             hc, ac = (g.get("homeTeamInfo") or {}).get("code"), (g.get("awayTeamInfo") or {}).get("code")
@@ -318,10 +324,23 @@ def watch_lineups(fetch, prev=None, watch_min=14, now_fn=None, sleep=time.sleep,
                 lus[g["uuid"]] = {"home": hc, "away": ac, "start": g["rawStartDateTime"], "players": pl,
                                   "found": now.strftime("%Y-%m-%dT%H:%M:%SZ")}
                 found = True
-        if found or clock() + LINEUP_POLL_S > end:
+        if found:
+            if on_found is None:
+                break
+            on_found(result())
+        if pending:
+            wait = LINEUP_POLL_S
+        else:  # inget fönster öppet än: sov tills det första öppnar
+            wait = max(LINEUP_POLL_S, (min(_start(g) for g in upcoming) - win - now).total_seconds())
+        if clock() + wait > end:
             break
-        sleep(LINEUP_POLL_S)
-    return {"version": 1, "source": "Statnet AB via shl.se", "updated": now_fn().strftime("%Y-%m-%dT%H:%M:%SZ"), "lineups": lus}
+        sleep(wait)
+        if clock() - sched_at > 1800:  # nedsläppstider kan flyttas: läs schemat igen var 30:e minut
+            try:
+                sched, sched_at = fetch(SCHEDULE).get("gameInfo") or sched, clock()
+            except (OSError, ValueError):
+                sched_at = clock()
+    return result()
 
 
 # ---------------------------------------------------------------- självtest
@@ -405,6 +424,14 @@ def selftest():
                       now_fn=lambda: t0 + dt.timedelta(seconds=clock["t"]), sleep=fsleep, clock=lambda: clock["t"])
     t("bevakning: väntar två minuter, sparar när uppställningen kommer, rensar gamla, rör inte matcher långt fram",
       (sorted(w["lineups"]), calls.count("a"), calls.count("b"), clock["t"], len(w["lineups"]["a"]["players"])), (["a"], 2, 0, 120.0, 6))
+    clock["t"] = 0.0
+    calls.clear()
+    t1 = dt.datetime(2026, 12, 3, 15, 0, tzinfo=dt.timezone.utc)
+    saved = []
+    w2 = watch_lineups(ffetch, None, 330, now_fn=lambda: t1 + dt.timedelta(seconds=clock["t"]), sleep=fsleep,
+                       clock=lambda: clock["t"], on_found=lambda d: saved.append(sorted(d["lineups"])))
+    t("lång bevakning: sover tills fönstret öppnar (95 min före), sparar varje fynd direkt, slutar när allt hittats",
+      (saved, sorted(w2["lineups"]), calls.count("a"), calls.count("b")), ([["a"], ["a", "b"]], ["a", "b"], 2, 1))
     for ok, name, detail in res:
         print(("OK   " if ok else "FEL  ") + name + (f" – {detail}" if detail else ""))
     bad = sum(not x[0] for x in res)
@@ -424,6 +451,7 @@ def main():
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--lineups", metavar="FIL", help="bevaka matchuppställningar och skriv dem till FIL (t.ex. data/lineups.json)")
     ap.add_argument("--watch-min", type=int, default=14, help="så länge uppställningarna bevakas per körning (minuter)")
+    ap.add_argument("--commit", action="store_true", help="spara och git-pusha varje ny uppställning direkt (GitHub-jobbet)")
     a = ap.parse_args()
     if a.selftest:
         sys.exit(selftest())
@@ -435,7 +463,17 @@ def main():
             except ValueError:
                 old = None
         f = Fetcher()
-        data = watch_lineups(f, old, a.watch_min)
+
+        def save(d):
+            os.makedirs(os.path.dirname(a.lineups) or ".", exist_ok=True)
+            with open(a.lineups, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(d, ensure_ascii=False, separators=(",", ":")))
+            print(f"{d['updated']}: {len(d['lineups'])} uppställningar sparade.", flush=True)
+            if a.commit:
+                for cmd in (["git", "add", a.lineups], ["git", "commit", "-q", "-m", "Matchuppställning släppt"],
+                            ["git", "pull", "-q", "--rebase", "--autostash"], ["git", "push", "-q"]):
+                    subprocess.run(cmd, check=False)
+        data = watch_lineups(f, old, a.watch_min, on_found=save if a.commit else None)
         if old and old.get("lineups") == data["lineups"]:
             print(f"Uppställningar oförändrade ({len(data['lineups'])} st, {f.calls} anrop).")
             return
