@@ -1,0 +1,39 @@
+# GitHub Actions: bevakar SHL:s matchuppställningar och sparar data/lineups.json (fullversionens repo).
+# SHL släpper uppställningen 60–90 minuter före nedsläpp. Jobbet startar var 15:e minut; finns en match som börjar
+# inom 95 minuter och saknar uppställning stannar det kvar och kontrollerar varannan minut (högst 14 minuter per körning).
+# Annars avslutas det direkt. Bara öppen matchstatistik från shl.se, högst ett anrop per sekund.
+# Läggs i repot som .github/workflows/lineups.yml. Kräver Workflow permissions = "Read and write permissions".
+name: Matchuppställningar
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"   # GitHub kan fördröja körningen några minuter
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: lineups
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Bevaka matchuppställningar
+        run: python3 statnet_sync.py --lineups data/lineups.json --watch-min 14
+      - name: Spara om något ändrats
+        run: |
+          if git diff --quiet -- data/lineups.json && git ls-files --error-unmatch data/lineups.json >/dev/null 2>&1; then
+            echo "Oförändrat."
+          else
+            git config user.name "lineup-bot"
+            git config user.email "lineup-bot@users.noreply.github.com"
+            git add data/lineups.json
+            git commit -m "Matchuppställningar uppdaterade"
+            git pull --rebase --autostash || true   # Statnet- och planeringsjobben kan ha pushat under tiden
+            git push
+          fi

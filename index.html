@@ -721,7 +721,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
 <aside class="ad-slot" data-slot="footer" aria-label="Annons" hidden></aside>
 <section id="selftest" class="card hidden"></section>
 
-<p class="foot">Fantasy Rinken v2.2.14 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
+<p class="foot">Fantasy Rinken v2.2.15 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
 </main>
 
 <dialog id="shareDlg" class="sharedlg">
@@ -4030,7 +4030,8 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     };
     var aMine = FSL.squadAlerts(S.sn, S.snIdx, me.players), aRiv = FSL.squadAlerts(S.sn, S.snIdx, rivalPl);
     // Släppta matchuppställningar för kommande matcher
-    var now = Date.now(), lus = S.sn.lineups || {}, live = {};
+    loadLineups();
+    var now = Date.now(), lus = S.lu || {}, live = {};
     Object.keys(lus).forEach(function (u) { if (Date.parse(lus[u].start) > now - 15 * 60000) live[u] = lus[u]; });
     var luData = { lineups: live }, luKeys = Object.keys(live);
     var luTxt = function (a) {
@@ -4050,7 +4051,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       ? '<p class="small muted" style="margin:0 0 6px">' + luKeys.map(function (u) { return esc(live[u].home + '–' + live[u].away) + ' ' + esc(fmtDate(live[u].start)); }).join(' · ') + '</p>' +
         '<p class="small" style="margin:6px 0 2px"><b>Dina spelare</b></p>' + luTable(FSL.lineupAlerts(luData, S.snIdx, me.players), false) +
         '<p class="small" style="margin:6px 0 2px"><b>Rivalernas spelare</b> <span class="muted">(bara ändringar)</span></p>' + luTable(FSL.lineupAlerts(luData, S.snIdx, rivalPl).filter(function (a) { return a.kind === 'miss' || a.kind === 'up' || a.kind === 'down'; }), true)
-      : '<p class="small muted" style="margin:0 0 10px">Inga uppställningar släppta än. De hämtas var 10:e minut under de sista 4 timmarna före matchstart, så snart SHL publicerar dem.</p>') +
+      : '<p class="small muted" style="margin:0 0 10px">Inga uppställningar släppta än för kommande matcher. SHL släpper dem 60–90 minuter före nedsläpp; de bevakas från 95 minuter före och syns här inom några minuter. Sidan kollar själv varannan minut medan den är öppen.</p>') +
       '<h3 style="margin:12px 0 4px">Senaste matchen</h3>';
     var hasLine = Object.keys(S.sn.games || {}).some(function (k) { return (S.sn.games[k].players || []).some(function (p) { return p.line != null; }); });
     return h + luHtml + '<p class="small" style="margin:6px 0 2px"><b>Dina spelare</b></p>' + table(aMine, false) +
@@ -4163,6 +4164,26 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     return list.filter(function (u, i) { return list.indexOf(u) === i; });
   }
   var LIVE_POLL_MS = 60000; // automatisk uppdatering under pågående matcher
+  // Matchuppställningar (data/lineups.json bredvid Statnet-datan, skrivs av GitHub-jobbet "Matchuppställningar").
+  // Hämtas när rutan Varningar visas, högst varannan minut; rutan ritas om när de kommit.
+  function loadLineups() {
+    if (PROXY || (S.luAt && Date.now() - S.luAt < 120000)) return;
+    S.luAt = Date.now();
+    var urls = snCandidates().map(function (u) { return u.replace(/statnet\.json$/, 'lineups.json'); });
+    var tryUrl = function (i) {
+      if (i >= urls.length) return Promise.resolve(null);
+      return fetch(urls[i] + (urls[i].indexOf('?') >= 0 ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store', credentials: 'omit' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) { return d && d.lineups ? d : tryUrl(i + 1); }, function () { return tryUrl(i + 1); });
+    };
+    tryUrl(0).then(function (d) {
+      if (!d) return;
+      var changed = JSON.stringify(d.lineups) !== JSON.stringify(S.lu || {});
+      S.lu = d.lineups;
+      if (changed && S.tab === 'planner') renderPlanner();
+    });
+    if (!S.luTimer) S.luTimer = setInterval(function () { if (S.tab === 'planner' && !document.hidden) { loadLineups(); } }, 120000);
+  }
   function loadStatnet() {
     if (S.demo) return Promise.resolve(null);
     var urls = snCandidates();

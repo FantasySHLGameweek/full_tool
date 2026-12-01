@@ -30,7 +30,8 @@ SCHEDULE = SHL + "/sports-v2/game-schedule?seasonUuid=ndcf81nlb3&seriesUuid=qQ9-
 MIN_GAP_S = 1.1
 DAYS_BACK = 9          # täcker en hel matchvecka bakåt
 REFRESH_AFTER_H = 14
-LINEUP_H = 4           # matchuppställningar hämtas för matcher som börjar inom så många timmar
+LINEUP_WINDOW_MIN = 95 # matchuppställningen bevakas från så många minuter före nedsläpp (SHL släpper den 60–90 min före)
+LINEUP_POLL_S = 120    # och kontrolleras varannan minut tills den finns
 GAME_V = 2             # 2 = kedja (LINE) per utespelare; äldre sparade matcher hämtas om en gång   # färdiga matcher hämtas om tills statistiken är fastställd (natten efter matchen)
 
 # ---------------------------------------------------------------- officiella regler (fantasy.shl.se)
@@ -253,21 +254,11 @@ def build(fetch, prev=None, now=None, days_back=DAYS_BACK):
     now = now or dt.datetime.now(dt.timezone.utc)
     prev_games = (prev or {}).get("games") or {}
     sched = fetch(SCHEDULE).get("gameInfo") or []
-    out, lineups, prev_lu = {}, {}, (prev or {}).get("lineups") or {}
+    out = {}
     for g in sched:
         try:
             start = dt.datetime.fromisoformat(str(g["rawStartDateTime"]).replace("Z", "+00:00"))
         except (KeyError, ValueError):
-            continue
-        if g.get("state") == "pre-game" and now < start <= now + dt.timedelta(hours=LINEUP_H):
-            uuid, hc, ac = g["uuid"], (g.get("homeTeamInfo") or {}).get("code"), (g.get("awayTeamInfo") or {}).get("code")
-            try:
-                ps = fetch(f"{SHL}/gameday/player-stats/{uuid}")
-                pl = lineup_from(ps if isinstance(ps, dict) else {}, hc, ac)
-            except (OSError, ValueError, KeyError, TypeError):
-                pl = (prev_lu.get(uuid) or {}).get("players") or []
-            if pl:
-                lineups[uuid] = {"home": hc, "away": ac, "start": g["rawStartDateTime"], "players": pl}
             continue
         if start > now or start < now - dt.timedelta(days=days_back) or g.get("state") == "pre-game":
             continue
@@ -289,7 +280,48 @@ def build(fetch, prev=None, now=None, days_back=DAYS_BACK):
             out[str(res["gameId"])] = res
     return {"version": 1, "source": "Statnet AB via shl.se", "updated": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "live": any(v.get("state") not in ("post-game", "pre-game") for v in out.values()),
-            "rules": RULES, "games": out, "lineups": lineups}
+            "rules": RULES, "games": out}
+
+
+def _start(g):
+    try:
+        return dt.datetime.fromisoformat(str(g.get("rawStartDateTime") or g["start"]).replace("Z", "+00:00"))
+    except (KeyError, ValueError):
+        return None
+
+
+def watch_lineups(fetch, prev=None, watch_min=14, now_fn=None, sleep=time.sleep, clock=time.time):
+    """Bevakar matchuppställningar: för matcher som börjar inom LINEUP_WINDOW_MIN minuter och saknar uppställning
+    hämtas player-stats varannan minut, tills någon ny uppställning hittas eller watch_min minuter har gått.
+    Returnerar innehållet till data/lineups.json (gamla matcher rensas bort)."""
+    now_fn = now_fn or (lambda: dt.datetime.now(dt.timezone.utc))
+    now = now_fn()
+    lus = {u: v for u, v in ((prev or {}).get("lineups") or {}).items()
+           if _start(v) is None or _start(v) > now - dt.timedelta(minutes=30)}
+    sched = fetch(SCHEDULE).get("gameInfo") or []
+    end = clock() + watch_min * 60
+    while True:
+        now = now_fn()
+        pending = [g for g in sched if g.get("state") == "pre-game" and g.get("uuid") not in lus and _start(g)
+                   and now < _start(g) <= now + dt.timedelta(minutes=LINEUP_WINDOW_MIN)]
+        if not pending:
+            break
+        found = False
+        for g in pending:
+            hc, ac = (g.get("homeTeamInfo") or {}).get("code"), (g.get("awayTeamInfo") or {}).get("code")
+            try:
+                ps = fetch(f"{SHL}/gameday/player-stats/{g['uuid']}")
+                pl = lineup_from(ps if isinstance(ps, dict) else {}, hc, ac)
+            except (OSError, ValueError, KeyError, TypeError):
+                pl = []
+            if pl:
+                lus[g["uuid"]] = {"home": hc, "away": ac, "start": g["rawStartDateTime"], "players": pl,
+                                  "found": now.strftime("%Y-%m-%dT%H:%M:%SZ")}
+                found = True
+        if found or clock() + LINEUP_POLL_S > end:
+            break
+        sleep(LINEUP_POLL_S)
+    return {"version": 1, "source": "Statnet AB via shl.se", "updated": now_fn().strftime("%Y-%m-%dT%H:%M:%SZ"), "lineups": lus}
 
 
 # ---------------------------------------------------------------- självtest
@@ -354,6 +386,25 @@ def selftest():
       [("A Anfall", "HEM", None, False), ("B Back", "HEM", None, False), ("H Mv", "HEM", None, True), ("C Center", "BOR", None, False),
        ("B Mv", "BOR", None, True), ("B Reserv", "BOR", None, True)])
     t("matchuppställning: tom player-stats (inte publicerad än) ger inget", lineup_from({}, "HEM", "BOR"), [])
+    # Bevakning: matchen om 70 min saknar uppställning första gången, finns andra gången; matchen om 3 h bevakas inte än.
+    t0 = dt.datetime(2026, 12, 3, 16, 50, tzinfo=dt.timezone.utc)
+    clock = {"t": 0.0}
+    sched = {"gameInfo": [{"uuid": "a", "state": "pre-game", "rawStartDateTime": "2026-12-03T18:00:00.000Z", "homeTeamInfo": {"code": "HEM"}, "awayTeamInfo": {"code": "BOR"}},
+                          {"uuid": "b", "state": "pre-game", "rawStartDateTime": "2026-12-03T20:00:00.000Z", "homeTeamInfo": {"code": "X"}, "awayTeamInfo": {"code": "Y"}}]}
+    calls = []
+
+    def ffetch(url):
+        calls.append(url.rsplit("/", 1)[-1][:12])
+        if "game-schedule" in url:
+            return sched
+        return ps if calls.count("a") >= 2 else {}
+
+    def fsleep(s):
+        clock["t"] += s
+    w = watch_lineups(ffetch, {"lineups": {"gammal": {"start": "2026-11-28T15:00:00.000Z", "players": []}}}, 14,
+                      now_fn=lambda: t0 + dt.timedelta(seconds=clock["t"]), sleep=fsleep, clock=lambda: clock["t"])
+    t("bevakning: väntar två minuter, sparar när uppställningen kommer, rensar gamla, rör inte matcher långt fram",
+      (sorted(w["lineups"]), calls.count("a"), calls.count("b"), clock["t"], len(w["lineups"]["a"]["players"])), (["a"], 2, 0, 120.0, 6))
     for ok, name, detail in res:
         print(("OK   " if ok else "FEL  ") + name + (f" – {detail}" if detail else ""))
     bad = sum(not x[0] for x in res)
@@ -371,9 +422,28 @@ def main():
     ap.add_argument("--out", default="data/statnet.json")
     ap.add_argument("--days", type=int, default=DAYS_BACK)
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--lineups", metavar="FIL", help="bevaka matchuppställningar och skriv dem till FIL (t.ex. data/lineups.json)")
+    ap.add_argument("--watch-min", type=int, default=14, help="så länge uppställningarna bevakas per körning (minuter)")
     a = ap.parse_args()
     if a.selftest:
         sys.exit(selftest())
+    if a.lineups:
+        old = None
+        if os.path.exists(a.lineups):
+            try:
+                old = json.load(open(a.lineups, encoding="utf-8"))
+            except ValueError:
+                old = None
+        f = Fetcher()
+        data = watch_lineups(f, old, a.watch_min)
+        if old and old.get("lineups") == data["lineups"]:
+            print(f"Uppställningar oförändrade ({len(data['lineups'])} st, {f.calls} anrop).")
+            return
+        os.makedirs(os.path.dirname(a.lineups) or ".", exist_ok=True)
+        with open(a.lineups, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+        print(f"Skrev {a.lineups}: {len(data['lineups'])} uppställningar, {f.calls} anrop.")
+        return
     prev = None
     if os.path.exists(a.out):
         try:
@@ -384,8 +454,7 @@ def main():
     data = build(f, prev, days_back=a.days)
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     new = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-    key = lambda d: json.dumps([d.get("games"), d.get("lineups") or {}], ensure_ascii=False, separators=(",", ":"))
-    if prev and key(prev) == key(data):
+    if prev and json.dumps(prev.get("games"), ensure_ascii=False) == json.dumps(data["games"], ensure_ascii=False):
         print(f"Oförändrat ({len(data['games'])} matcher, {f.calls} anrop).")
         return
     with open(a.out, "w", encoding="utf-8") as fh:
