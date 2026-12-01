@@ -29,7 +29,9 @@ SHL = "https://www.shl.se/api"
 SCHEDULE = SHL + "/sports-v2/game-schedule?seasonUuid=ndcf81nlb3&seriesUuid=qQ9-bb0bzEWUk&gameTypeUuid=qQ9-af37Ti40B&gamePlace=all&played=all"
 MIN_GAP_S = 1.1
 DAYS_BACK = 9          # täcker en hel matchvecka bakåt
-REFRESH_AFTER_H = 14   # färdiga matcher hämtas om tills statistiken är fastställd (natten efter matchen)
+REFRESH_AFTER_H = 14
+LINEUP_H = 4           # matchuppställningar hämtas för matcher som börjar inom så många timmar
+GAME_V = 2             # 2 = kedja (LINE) per utespelare; äldre sparade matcher hämtas om en gång   # färdiga matcher hämtas om tills statistiken är fastställd (natten efter matchen)
 
 # ---------------------------------------------------------------- officiella regler (fantasy.shl.se)
 RULES = {
@@ -95,6 +97,21 @@ def skater_points(s, is_gwg):
     if is_gwg:
         pts["GWG"] = 2
     return {k: v for k, v in pts.items() if v}
+
+
+def lineup_from(ps, home_code, away_code):
+    """Matchuppställning före match ur player-stats (om SHL har publicerat den): namn, lag, position och kedja."""
+    names = {pid: n.get("fullName") for key in ("players", "goalkeepers")
+             for side in ("homeTeamValue", "awayTeamValue") for pid, n in ((ps.get(key) or {}).get(side) or {}).items()}
+    out = []
+    for side, code in (("homeTeamValue", home_code), ("awayTeamValue", away_code)):
+        for s in (ps.get("stats") or {}).get(side) or []:
+            pid = str(s["info"]["playerId"])
+            out.append({"id": pid, "name": names.get(pid), "team": code, "pos": s.get("POS"), "line": s.get("LINE")})
+        for s in (ps.get("gkStats") or {}).get(side) or []:
+            pid = str(s["info"]["playerId"])
+            out.append({"id": pid, "name": names.get(pid), "team": code, "pos": "GK", "gk": True})
+    return [p for p in out if p["name"]]
 
 
 def game_points(ps, pbp, home_code=None, away_code=None):
@@ -184,7 +201,7 @@ def game_points(ps, pbp, home_code=None, away_code=None):
             raw["GWG"] = 1 if pid == gwg_pid else 0
             pts = skater_points(s, pid == gwg_pid)
             players.append({"id": pid, "name": names.get(pid), "team": code, "pos": s.get("POS"), "nr": s.get("NR"),
-                            "raw": raw, "pts": pts, "total": sum(pts.values())})
+                            "line": s.get("LINE"), "raw": raw, "pts": pts, "total": sum(pts.values())})
         for s in (ps.get("gkStats") or {}).get(side) or []:
             pid = str(s["info"]["playerId"])
             t = gk_toi.get(pid, 0)
@@ -206,7 +223,7 @@ def game_points(ps, pbp, home_code=None, away_code=None):
             players.append({"id": pid, "name": names.get(pid), "team": code, "pos": "GK", "nr": s.get("NR"), "gk": True,
                             "raw": raw, "pts": pts, "total": sum(pts.values())})
     return {"gameId": head.get("gameId"), "home": home_code, "away": away_code, "hs": hf, "as": af,
-            "ot": ot, "so": so, "ended": bool(ended), "players": players}
+            "ot": ot, "so": so, "ended": bool(ended), "v": GAME_V, "players": players}
 
 
 # ---------------------------------------------------------------- hämtning
@@ -236,17 +253,27 @@ def build(fetch, prev=None, now=None, days_back=DAYS_BACK):
     now = now or dt.datetime.now(dt.timezone.utc)
     prev_games = (prev or {}).get("games") or {}
     sched = fetch(SCHEDULE).get("gameInfo") or []
-    out = {}
+    out, lineups, prev_lu = {}, {}, (prev or {}).get("lineups") or {}
     for g in sched:
         try:
             start = dt.datetime.fromisoformat(str(g["rawStartDateTime"]).replace("Z", "+00:00"))
         except (KeyError, ValueError):
             continue
+        if g.get("state") == "pre-game" and now < start <= now + dt.timedelta(hours=LINEUP_H):
+            uuid, hc, ac = g["uuid"], (g.get("homeTeamInfo") or {}).get("code"), (g.get("awayTeamInfo") or {}).get("code")
+            try:
+                ps = fetch(f"{SHL}/gameday/player-stats/{uuid}")
+                pl = lineup_from(ps if isinstance(ps, dict) else {}, hc, ac)
+            except (OSError, ValueError, KeyError, TypeError):
+                pl = (prev_lu.get(uuid) or {}).get("players") or []
+            if pl:
+                lineups[uuid] = {"home": hc, "away": ac, "start": g["rawStartDateTime"], "players": pl}
+            continue
         if start > now or start < now - dt.timedelta(days=days_back) or g.get("state") == "pre-game":
             continue
         uuid = g["uuid"]
         old = next((v for v in prev_games.values() if v.get("uuid") == uuid), None)
-        if old and old.get("ended") and g.get("state") == "post-game" and now - start > dt.timedelta(hours=REFRESH_AFTER_H):
+        if old and old.get("ended") and old.get("v") == GAME_V and g.get("state") == "post-game" and now - start > dt.timedelta(hours=REFRESH_AFTER_H):
             out[str(old.get("gameId"))] = old  # fastställd statistik: inget nytt anrop
             continue
         try:
@@ -262,7 +289,7 @@ def build(fetch, prev=None, now=None, days_back=DAYS_BACK):
             out[str(res["gameId"])] = res
     return {"version": 1, "source": "Statnet AB via shl.se", "updated": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "live": any(v.get("state") not in ("post-game", "pre-game") for v in out.values()),
-            "rules": RULES, "games": out}
+            "rules": RULES, "games": out, "lineups": lineups}
 
 
 # ---------------------------------------------------------------- självtest
@@ -322,6 +349,11 @@ def selftest():
     t("straffförlust: det avgörande straffmålet räknas som insläppt (GA −2)", by2["10"]["pts"].get("GA"), -2)
     t("målvakt: assist 3 p och 2 min utvisning −1 p", (by2["10"]["pts"].get("A"), by2["10"]["pts"].get("PIM")), (3, -1))
     t("straffvinnare: bara insläppta under matchen (GA −1), OTW", (by2["20"]["pts"].get("GA"), by2["20"]["pts"].get("OTW")), (-1, 2))
+    lu = lineup_from(ps, "HEM", "BOR")
+    t("matchuppställning: utespelare med kedja och båda målvakterna", [(p["name"], p["team"], p.get("line"), p.get("gk", False)) for p in lu],
+      [("A Anfall", "HEM", None, False), ("B Back", "HEM", None, False), ("H Mv", "HEM", None, True), ("C Center", "BOR", None, False),
+       ("B Mv", "BOR", None, True), ("B Reserv", "BOR", None, True)])
+    t("matchuppställning: tom player-stats (inte publicerad än) ger inget", lineup_from({}, "HEM", "BOR"), [])
     for ok, name, detail in res:
         print(("OK   " if ok else "FEL  ") + name + (f" – {detail}" if detail else ""))
     bad = sum(not x[0] for x in res)
@@ -352,8 +384,8 @@ def main():
     data = build(f, prev, days_back=a.days)
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     new = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-    old_games = json.dumps((prev or {}).get("games"), ensure_ascii=False, separators=(",", ":")) if prev else None
-    if old_games == json.dumps(data["games"], ensure_ascii=False, separators=(",", ":")):
+    key = lambda d: json.dumps([d.get("games"), d.get("lineups") or {}], ensure_ascii=False, separators=(",", ":"))
+    if prev and key(prev) == key(data):
         print(f"Oförändrat ({len(data['games'])} matcher, {f.calls} anrop).")
         return
     with open(a.out, "w", encoding="utf-8") as fh:

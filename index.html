@@ -426,7 +426,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
 <meta name="apple-mobile-web-app-title" content="Rinken Full">
 <script>window.FR_EDITION='full';</script>
 <script>window.FSL_PUBLIC_URL="https://fantasyrinken.se/";</script>
-<script>window.FR_SN_URL="https://raw.githubusercontent.com/fantasyshlgameweek/fantasyrinken/main/data/statnet.json";</script>
+<script>window.FR_SN_URL="https://raw.githubusercontent.com/FantasySHLGameweek/full_tool/main/data/statnet.json";</script>
 <script>window.FR_PLAN={"base": "https://raw.githubusercontent.com/FantasySHLGameweek/full_tool/main/data/", "odds": "https://raw.githubusercontent.com/FantasySHLGameweek/full_tool/main/data/odds.json"};</script>
 </head>
 <body>
@@ -721,7 +721,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
 <aside class="ad-slot" data-slot="footer" aria-label="Annons" hidden></aside>
 <section id="selftest" class="card hidden"></section>
 
-<p class="foot">Fantasy Rinken v2.2.13 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
+<p class="foot">Fantasy Rinken v2.2.14 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
 </main>
 
 <dialog id="shareDlg" class="sharedlg">
@@ -1686,6 +1686,20 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       ['GPI:ja:1', 'TOI:61:52:1', 'OTW:✓:2', 'SVS:25 av 28 skott:5', 'GA:3:-3']);
     var snd = { games: { '1': { start: '2026-09-22T17:00:00Z', players: [sk, gk] }, '2': { start: '2026-09-19T13:15:00Z', players: [{ name: 'Paul LaDue', team: 'RBK', raw: {}, pts: {}, total: 0 }] } } };
     var six = snIndex(snd);
+    var aSk = function (n, team, toi, line) { return { name: n, team: team, line: line, raw: { TOI: toi }, pts: {}, total: 0 }; };
+    var ad = { games: {
+      a: { home: 'RBK', away: 'VLH', ended: true, start: '2026-11-20T18:00:00Z', players: [aSk('Ett Ett', 'RBK', 900, 1), aSk('Två Två', 'RBK', 800, 2), aSk('Tre Tre', 'RBK', 700, 1), aSk('Fyra Fyra', 'RBK', 600, 3), { name: 'Mål Vakt', team: 'RBK', gk: true, raw: { TOI: 3600 }, pts: {}, total: 0 }] },
+      b: { home: 'FBK', away: 'RBK', ended: true, start: '2026-11-22T15:00:00Z', players: [aSk('Två Två', 'RBK', 0, 2), aSk('Tre Tre', 'RBK', 650, 3), aSk('Fyra Fyra', 'RBK', 610, 2), { name: 'Mål Vakt', team: 'RBK', gk: true, raw: { TOI: 0 }, pts: {}, total: 0 }] },
+      c: { home: 'RBK', away: 'LHF', ended: false, state: 'live', start: '2026-11-24T18:00:00Z', players: [] } } };
+    var al = squadAlerts(ad, snIndex(ad), ['Ett Ett', 'Två Två', 'Tre Tre', 'Fyra Fyra', 'Mål Vakt'].map(function (n) { return { name: n, club_id: 'RBK' }; }))
+      .map(function (x) { return x.p.name + ':' + x.kind + (x.kind === 'out' ? x.missed : x.kind === 'line' ? x.from + '>' + x.to : '') + ':' + x.opp; });
+    t('varning: ej uttagen, 0 min, nedflyttad kedja, reservmålvakt (pågående match räknas inte, uppflyttning ger inget)', al,
+      ['Ett Ett:out1:FBK', 'Två Två:toi0:FBK', 'Tre Tre:line1>3:FBK', 'Mål Vakt:gkbench:FBK']);
+    ad.lineups = { u: { home: 'RBK', away: 'HV71', start: '2026-11-26T18:00:00Z', players: [aSk('Två Två', 'RBK', 0, 1), aSk('Tre Tre', 'RBK', 0, 3), aSk('Fyra Fyra', 'RBK', 0, 4), aSk('Ny Spelare', 'RBK', 0, 2), { name: 'Mål Vakt', team: 'RBK', gk: true }] } };
+    var lal = lineupAlerts(ad, snIndex(ad), ['Ett Ett', 'Två Två', 'Tre Tre', 'Fyra Fyra', 'Mål Vakt', 'Ny Spelare', 'Annan Klubb'].map(function (n) { return { name: n, club_id: n === 'Annan Klubb' ? 'FBK' : 'RBK' }; }))
+      .map(function (x) { return x.p.name + ':' + x.kind + (x.from != null ? x.from + '>' + x.to : '') + ':' + x.opp; });
+    t('uppställning: saknas, ned en kedja, upp (jämfört med senaste match med istid), samma, ny utan historik; målvakt och annan klubb ger inget', lal,
+      ['Ett Ett:miss:HV71', 'Fyra Fyra:down2>4:HV71', 'Två Två:up2>1:HV71', 'Tre Tre:same3>3:HV71', 'Ny Spelare:in:HV71']);
     t('Statnet-uppslag: namn utan å/ä/ö + lag + omgångens datum', snLookup(six, 'adam ahman', 'VLH', '2026-09-21', '2026-09-27').length, 1);
     t('Statnet-uppslag: annan klubb men entydigt namn (klubbyte) hittas', snLookup(six, 'Adam Åhman', 'RBK', '', '').length, 1);
     var dupIdx = snIndex({ games: { 1: { start: '2026-09-22T17:00Z', players: [{ name: 'Erik Karlsson', team: 'FBK', total: 3 }, { name: 'Erik Karlsson', team: 'MIF', total: 5 }] } } });
@@ -1999,9 +2013,65 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     }).sort(function (a, b) { return String(a.game.start).localeCompare(String(b.game.start)); });
   }
 
+  // Varningar från Statnet för en lista spelare ({ name, club_id, position }), utifrån klubbens senaste färdiga match:
+  //   out = inte uttagen (missed = antal klubbmatcher i rad utan spelaren), toi0 = uttagen men 0 min istid,
+  //   gkbench = målvakt som satt på bänken, line = flyttad till en sämre kedja (from → to) jämfört med sin förra match.
+  // Statnet anger inte powerplay-femmor, så PP-platser går inte att varna för.
+  function squadAlerts(data, idx, players) {
+    var games = (data && data.games) || {}, byClub = {};
+    Object.keys(games).forEach(function (k) {
+      var g = games[k]; if (!g || !(g.ended || g.state === 'post-game')) return;
+      [g.home, g.away].forEach(function (c) { if (c) (byClub[c] = byClub[c] || []).push(g); });
+    });
+    Object.keys(byClub).forEach(function (c) { byClub[c].sort(function (a, b) { return String(a.start).localeCompare(String(b.start)); }); });
+    var out = [];
+    (players || []).forEach(function (p) {
+      var list = byClub[p.club_id]; if (!list || !list.length) return;
+      var g = list[list.length - 1], opp = g.home === p.club_id ? g.away : g.home;
+      var hits = snLookup(idx, p.name, p.club_id, '', '').filter(function (h) { return list.indexOf(h.game) >= 0; });
+      var inLast = hits.filter(function (h) { return h.game === g; })[0];
+      var a = { p: p, game: g, opp: opp };
+      if (!inLast) {
+        var missed = 0; for (var i = list.length - 1; i >= 0 && !hits.some(function (h) { return h.game === list[i]; }); i--) missed++;
+        out.push(Object.assign(a, hits.length ? { kind: 'out', missed: missed } : { kind: 'nodata' })); return; // nodata: aldrig med i statistiken (långtidsskadad eller annat namn)
+      }
+      var pl = inLast.player, toi = Number((pl.raw || {}).TOI) || 0;
+      if (pl.gk) { if (toi === 0) out.push(Object.assign(a, { kind: 'gkbench' })); return; }
+      if (toi === 0) { out.push(Object.assign(a, { kind: 'toi0' })); return; }
+      var prev = hits.filter(function (h) { return h !== inLast && h.player.line != null && String(h.game.start) < String(g.start); }).pop();
+      if (prev && pl.line != null && Number(pl.line) > Number(prev.player.line)) out.push(Object.assign(a, { kind: 'line', from: Number(prev.player.line), to: Number(pl.line) }));
+    });
+    var rank = { out: 0, toi0: 1, line: 2, gkbench: 3, nodata: 4 };
+    return out.sort(function (x, y) { return rank[x.kind] - rank[y.kind] || String(x.p.name).localeCompare(String(y.p.name), 'sv'); });
+  }
+
+  // Släppta matchuppställningar (data.lineups) mot en lista spelare: miss = inte med, up/down/same = kedja jämfört med
+  // spelarens senaste match med istid, in = med men ingen kedja att jämföra med. Målvakter: bara miss (startmålvakten anges inte).
+  function lineupAlerts(data, idx, players) {
+    var lus = (data && data.lineups) || {}, out = [];
+    Object.keys(lus).forEach(function (u) {
+      var L = lus[u]; if (!L || !L.players || !L.players.length) return;
+      var li = snIndex({ games: { x: { start: L.start, players: L.players } } });
+      (players || []).forEach(function (p) {
+        if (p.club_id !== L.home && p.club_id !== L.away) return;
+        var a = { p: p, lineup: L, opp: p.club_id === L.home ? L.away : L.home };
+        var hit = snLookup(li, p.name, p.club_id, '', '').filter(function (h) { return h.player.team === p.club_id; })[0];
+        var past = idx ? snLookup(idx, p.name, p.club_id, '', '').filter(function (h) { return String(h.game.start) < String(L.start); }) : [];
+        if (!hit) { out.push(Object.assign(a, { kind: 'miss', seen: past.length > 0 })); return; }
+        var pl = hit.player; if (pl.gk) return;
+        var prev = past.filter(function (h) { return h.player.line != null && Number((h.player.raw || {}).TOI) > 0; }).pop();
+        if (pl.line == null || !prev) { out.push(Object.assign(a, { kind: 'in', to: pl.line })); return; }
+        var d = Number(pl.line) - Number(prev.player.line);
+        out.push(Object.assign(a, { kind: d < 0 ? 'up' : d > 0 ? 'down' : 'same', from: Number(prev.player.line), to: Number(pl.line) }));
+      });
+    });
+    var rank = { miss: 0, down: 1, up: 2, same: 3, in: 4 };
+    return out.sort(function (x, y) { return rank[x.kind] - rank[y.kind] || String(x.p.name).localeCompare(String(y.p.name), 'sv'); });
+  }
+
   var FSL = { SCORING: SCORING, breakdownRows: breakdownRows, mergeOfficial: mergeOfficial, snIndex: snIndex, snLookup: snLookup, mmss: mmss, qrMatrix: qrMatrix, qrSvg: qrSvg, stripSensitive: stripSensitive, CARDS: CARDS, normCard: normCard, activeCard: activeCard, usedCards: usedCards, seasonCards: seasonCards, flattenLineup: flattenLineup,
     posClass: posClass, ageAt: ageAt, computeMultiplier: computeMultiplier, effectiveMultiplier: effectiveMultiplier, basePoints: basePoints,
-    prepareTeam: prepareTeam, inferCard: inferCard, transfersDiff: transfersDiff, transferGain: transferGain, transferPenalty: transferPenalty, pickMyTeam: pickMyTeam, ownership: ownership, impact: impact, rivalPlayers: rivalPlayers, weekHighlights: weekHighlights, multReason: multReason, addFictive: addFictive, priceStep: priceStep, priceNeed: priceNeed, priceForm: priceForm, priceZeroPath: priceZeroPath, feedSlim: feedSlim, feedRows: feedRows, matchProbs: matchProbs, modelGame: modelGame, blendOdds: blendOdds, planSide: planSide, gkPoints: gkPoints, fdr: fdr, expPoints: expPoints, fold: fold, squadPolicy: squadPolicy, ageTag: ageTag, priceTier: priceTier, chooseLeague: chooseLeague, rivalCompare: rivalCompare,
+    prepareTeam: prepareTeam, inferCard: inferCard, transfersDiff: transfersDiff, transferGain: transferGain, transferPenalty: transferPenalty, pickMyTeam: pickMyTeam, ownership: ownership, impact: impact, rivalPlayers: rivalPlayers, weekHighlights: weekHighlights, multReason: multReason, addFictive: addFictive, priceStep: priceStep, priceNeed: priceNeed, priceForm: priceForm, priceZeroPath: priceZeroPath, squadAlerts: squadAlerts, lineupAlerts: lineupAlerts, feedSlim: feedSlim, feedRows: feedRows, matchProbs: matchProbs, modelGame: modelGame, blendOdds: blendOdds, planSide: planSide, gkPoints: gkPoints, fdr: fdr, expPoints: expPoints, fold: fold, squadPolicy: squadPolicy, ageTag: ageTag, priceTier: priceTier, chooseLeague: chooseLeague, rivalCompare: rivalCompare,
     parseShare: parseShare, parseAnyInput: parseAnyInput, buildShareQuery: buildShareQuery, customLeagues: customLeagues, searchTeams: searchTeams, MAX_LEAGUE_TEAMS: MAX_LEAGUE_TEAMS, makeDemo: makeDemo, selftest: selftest };
   root.FSL = FSL;
   if (typeof module !== 'undefined' && module.exports) module.exports = FSL;
@@ -3928,7 +3998,65 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       '<p class="small muted" style="margin:0 0 8px"><b>Anfall</b> = väntade mål totalt i perioden (bra för forwards). <b>Försvar</b> = väntade målvaktspoäng (vinst, nolla, insläppta, räddningar). Rutorna: motståndare, H/B och vinstchans – färgen visar svårighet. Tryck på en rubrik för att sortera.</p>' +
       '<div class="scroll"><table class="pn-t">' + head + '<tbody>' + body + '</tbody></table></div>' +
       pnLegend(['diff', 'cf', 'xgfp', 'xgf60', 'xga60', 'pdo'], ['Svårighet', 'CF%', 'xGF%', 'xGF/60', 'xGA/60', 'PDO']) + '</div>';
-    el.innerHTML = ctrl + teamCard + buyCard(teams, mu, sea) + planExplain();
+    el.innerHTML = ctrl + alertCard() + teamCard + buyCard(teams, mu, sea) + planExplain();
+  }
+  // Varningar: dina och rivalernas spelare som inte var uttagna, fick 0 min eller flyttades ned en kedja (Statnet).
+  function alertCard() {
+    var h = '<div class="card"><h2>Varningar: uppställning, istid och kedja</h2>';
+    if (!S.sn) return h + '<p class="muted small">' + (S.snState === 'loading' ? '<span class="spin sm"></span> Hämtar Statnet-statistiken…' : 'Statnet-statistiken finns inte här, så varningarna kan inte visas.') + '</p></div>';
+    var me = S.myUc && S.entries[S.myUc];
+    if (!me || me.status !== 'ok') return h + '<p class="muted small">' + (S.myUc ? 'Ditt lag hämtas…' : 'Välj ditt lag för att se varningar.') + '</p></div>';
+    var mine = {}; me.players.forEach(function (p) { mine[p.player_id] = 1; });
+    var owners = {}, rivalPl = [];
+    S.teams.forEach(function (t) {
+      var e = S.entries[t.user_code]; if (t.user_code === S.myUc || !e || e.status !== 'ok') return;
+      e.players.forEach(function (p) { if (mine[p.player_id]) return; if (!owners[p.player_id]) { owners[p.player_id] = []; rivalPl.push(p); } owners[p.player_id].push(t.team_name); });
+    });
+    var txt = function (a) {
+      return a.kind === 'out' ? (a.missed > 1 ? 'inte uttagen i ' + a.missed + ' matcher i rad' : 'inte uttagen')
+        : a.kind === 'toi0' ? 'uttagen men 0 min istid' : a.kind === 'gkbench' ? 'satt på bänken (0 min)' : 'kedja ' + a.from + ' → ' + a.to;
+    };
+    var table = function (all, withOwner) {
+      var list = all.filter(function (a) { return a.kind !== 'nodata'; }), nd = all.filter(function (a) { return a.kind === 'nodata'; });
+      var ndTxt = nd.length ? '<p class="small muted" style="margin:4px 0 10px">Finns inte i Statnet-statistiken för de senaste matcherna (långtidsskadad, eller namnet skrivs annorlunda): ' + nd.map(function (a) { return plBtn(a.p); }).join(', ') + '</p>' : '';
+      if (!list.length) return '<p class="small muted" style="margin:4px 0 4px">Inga varningar.</p>' + ndTxt;
+      if (!list.length) return '<p class="small muted" style="margin:4px 0 10px">Inga varningar.</p>';
+      return '<div class="scroll"><table class="pn-t"><thead><tr><th>Spelare</th><th>Klubb</th><th>Varning</th><th>Senaste match</th>' + (withOwner ? '<th>Ägs av</th>' : '') + '</tr></thead><tbody>' +
+        list.map(function (a) {
+          var bad = a.kind === 'out' || a.kind === 'toi0';
+          return '<tr><td>' + plBtn(a.p) + (a.p.group === 'BENCH' ? ' <span class="chip">bänk</span>' : '') + '</td><td>' + esc(a.p.club_id) + '</td><td class="' + (bad ? 'neg' : '') + '"><b>' + esc(txt(a)) + '</b></td>' +
+            '<td class="small">' + esc(fmtDate(a.game.start)) + ' mot ' + esc(a.opp || '') + '</td>' + (withOwner ? '<td class="small">' + esc((owners[a.p.player_id] || []).join(', ')) + '</td>' : '') + '</tr>';
+        }).join('') + '</tbody></table></div>' + ndTxt;
+    };
+    var aMine = FSL.squadAlerts(S.sn, S.snIdx, me.players), aRiv = FSL.squadAlerts(S.sn, S.snIdx, rivalPl);
+    // Släppta matchuppställningar för kommande matcher
+    var now = Date.now(), lus = S.sn.lineups || {}, live = {};
+    Object.keys(lus).forEach(function (u) { if (Date.parse(lus[u].start) > now - 15 * 60000) live[u] = lus[u]; });
+    var luData = { lineups: live }, luKeys = Object.keys(live);
+    var luTxt = function (a) {
+      return a.kind === 'miss' ? 'inte med i uppställningen' + (a.seen ? '' : ' (namnet finns inte heller i tidigare matcher)') : a.kind === 'up' ? 'upp: kedja ' + a.from + ' → ' + a.to
+        : a.kind === 'down' ? 'ned: kedja ' + a.from + ' → ' + a.to : a.kind === 'same' ? 'kedja ' + a.to + ' (samma)' : 'med' + (a.to != null ? ', kedja ' + a.to : '');
+    };
+    var luTable = function (list, withOwner) {
+      if (!list.length) return '<p class="small muted" style="margin:4px 0 10px">Inga av spelarna finns i de släppta uppställningarna.</p>';
+      return '<div class="scroll"><table class="pn-t"><thead><tr><th>Spelare</th><th>Klubb</th><th>Uppställning</th><th>Match</th>' + (withOwner ? '<th>Ägs av</th>' : '') + '</tr></thead><tbody>' +
+        list.map(function (a) {
+          var c = a.kind === 'miss' || a.kind === 'down' ? 'neg' : a.kind === 'up' ? 'pos' : 'muted';
+          return '<tr><td>' + plBtn(a.p) + (a.p.group === 'BENCH' ? ' <span class="chip">bänk</span>' : '') + '</td><td>' + esc(a.p.club_id) + '</td><td class="' + c + '"><b>' + esc(luTxt(a)) + '</b></td>' +
+            '<td class="small">' + esc(fmtDate(a.lineup.start)) + ' mot ' + esc(a.opp || '') + '</td>' + (withOwner ? '<td class="small">' + esc((owners[a.p.player_id] || []).join(', ')) + '</td>' : '') + '</tr>';
+        }).join('') + '</tbody></table></div>';
+    };
+    var luHtml = '<h3 style="margin:6px 0 4px">Kommande matcher: släppta laguppställningar</h3>' + (luKeys.length
+      ? '<p class="small muted" style="margin:0 0 6px">' + luKeys.map(function (u) { return esc(live[u].home + '–' + live[u].away) + ' ' + esc(fmtDate(live[u].start)); }).join(' · ') + '</p>' +
+        '<p class="small" style="margin:6px 0 2px"><b>Dina spelare</b></p>' + luTable(FSL.lineupAlerts(luData, S.snIdx, me.players), false) +
+        '<p class="small" style="margin:6px 0 2px"><b>Rivalernas spelare</b> <span class="muted">(bara ändringar)</span></p>' + luTable(FSL.lineupAlerts(luData, S.snIdx, rivalPl).filter(function (a) { return a.kind === 'miss' || a.kind === 'up' || a.kind === 'down'; }), true)
+      : '<p class="small muted" style="margin:0 0 10px">Inga uppställningar släppta än. De hämtas var 10:e minut under de sista 4 timmarna före matchstart, så snart SHL publicerar dem.</p>') +
+      '<h3 style="margin:12px 0 4px">Senaste matchen</h3>';
+    var hasLine = Object.keys(S.sn.games || {}).some(function (k) { return (S.sn.games[k].players || []).some(function (p) { return p.line != null; }); });
+    return h + luHtml + '<p class="small" style="margin:6px 0 2px"><b>Dina spelare</b></p>' + table(aMine, false) +
+      '<p class="small" style="margin:10px 0 2px"><b>Rivalernas spelare</b> <span class="muted">(' + rivalPl.length + ' spelare som du inte har)</span></p>' + table(aRiv, true) +
+      '<p class="small muted" style="margin:6px 0 0">Gäller klubbens senaste färdiga match enligt Statnet. <b>Kedja</b> = femman i fem mot fem enligt matchrapporten, jämfört med spelarens förra match. ' +
+      'Powerplay-femmor anges inte i Statnet, så en tappad PP-plats kan inte visas.' + (hasLine ? '' : ' Kedjorna börjar synas när Statnet-jobbet har körts med nya versionen.') + '</p></div>';
   }
   function posGroup(p) { p = String(p || '').toUpperCase(); return p === 'GK' ? 'G' : /D$/.test(p) || p === 'D' ? 'D' : 'F'; }
   function buyCard(teams, mu, sea) {
@@ -4047,7 +4175,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
         .then(function (d) { return d && d.games ? d : tryUrl(i + 1); }, function () { return tryUrl(i + 1); });
     };
     return tryUrl(0).then(function (d) {
-      if (d && d.games) { S.sn = d; S.snIdx = FSL.snIndex(d); S.snAt = Date.now(); S.snState = 'ok'; renderLiveBadge(); renderTransfers(); renderMine(); if (S.tab === 'rivals') renderRivals(); if (S.openPid) showOwners(S.openPid, true); }
+      if (d && d.games) { S.sn = d; S.snIdx = FSL.snIndex(d); S.snAt = Date.now(); S.snState = 'ok'; renderLiveBadge(); renderTransfers(); renderMine(); if (S.tab === 'rivals') renderRivals(); if (S.tab === 'planner') renderPlanner(); if (S.openPid) showOwners(S.openPid, true); }
       else if (PROXY && (S.snTries = (S.snTries || 0) + 1) <= 6) setTimeout(loadStatnet, 20000); // lokala appen bygger statistiken i bakgrunden första gången
       else if (!S.sn) setSn('none');
       return d;
