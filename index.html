@@ -427,7 +427,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
 <script>window.FR_EDITION='full';</script>
 <script>window.FSL_PUBLIC_URL="https://fantasyrinken.se/";</script>
 <script>window.FR_SN_URL="https://raw.githubusercontent.com/FantasySHLGameweek/full_tool/main/data/statnet.json";</script>
-<script>window.FR_PLAN={"base": "https://raw.githubusercontent.com/FantasySHLGameweek/full_tool/main/data/", "odds": "https://raw.githubusercontent.com/FantasySHLGameweek/full_tool/main/data/odds.json"};</script>
+<script>window.FR_PLAN={"base": "https://raw.githubusercontent.com/FantasySHLGameweek/full_tool/main/data/", "market": "https://raw.githubusercontent.com/FantasySHLGameweek/full_tool/main/data/odds.json"};</script>
 </head>
 <body>
 <canvas id="fr-rinkcv" aria-hidden="true"></canvas>
@@ -721,7 +721,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
 <aside class="ad-slot" data-slot="footer" aria-label="Annons" hidden></aside>
 <section id="selftest" class="card hidden"></section>
 
-<p class="foot">Fantasy Rinken v2.2.15 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
+<p class="foot">Fantasy Rinken v2.2.17 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
 </main>
 
 <dialog id="shareDlg" class="sharedlg">
@@ -981,7 +981,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     };
   }
 
-  // Bytesvinst: poäng för inbytta minus utbytta (grundpoäng, utan kapten/kort) minus avdrag för extra byten.
+  // Bytesnetto: poäng för inbytta minus utbytta (grundpoäng, utan kapten/kort) minus avdrag för extra byten.
   // paid = Fantasy SHL:s eget avdrag i poäng (paid_transfer_points). Det tar hänsyn till sparade byten
   // (ett fritt byte per omgång, oanvända sparas, högst två) och coachkortet Fria byten. Saknas det: 10 p per byte utöver ett.
   // Poäng null = okänt; då blir summan okänd (unknown > 0) men känd del räknas ändå.
@@ -1172,7 +1172,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
   /* ---------- Händelser (fullversionen): Fantasy SHL:s poänghändelser för spelare som ligan äger ---------- */
   var FEED_LABEL = { GF: 'Mål', GC: 'Mål', GD: 'Mål', G: 'Mål', AF: 'Assist', AC: 'Assist', AD: 'Assist', A: 'Assist', SHG: 'Mål i numerärt underläge', GWG: 'Matchavgörande mål',
     POP: 'Plus (på isen vid mål)', NEP: 'Minus (på isen vid insläppt)', TOI1: 'Istid 0–9:59', TOI2: 'Istid 10–19:59', TOI3: 'Istid 20+', TOI: 'Istid 40+', PPIM: 'Utvisning',
-    Hits: 'Tacklingar', BkS: 'Blockerade skott', SOG: 'Skott på mål', FOW: 'Tekningar', GA: 'Insläppt mål', GPI: 'Spelat match', SVS: 'Räddningar', W: 'Vinst', OTW: 'Vinst efter förl./straffar', OTL: 'Förlust efter förl./straffar', SO: 'Hållen nolla' };
+    Hits: 'Tacklingar', BkS: 'Blockerade skott', SOG: 'Skott på mål', FOW: 'Tekningar', GA: 'Insläppt mål', GPI: 'Spelat match', SVS: 'Räddningar', W: 'Seger', OTW: 'Seger efter förl./straffar', OTL: 'Förlust efter förl./straffar', SO: 'Hållen nolla' };
   var FEED_GOALS = { GF: 1, GC: 1, GD: 1, G: 1, AF: 1, AC: 1, AD: 1, A: 1, SHG: 1, GWG: 1 };
   // Svarsraden -> bara de fält som behövs (sparas i webbläsaren). Borttagna rader och 0 poäng tas bort.
   function feedSlim(r) {
@@ -1192,7 +1192,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     }).sort(function (a, b) { return String(b.at).localeCompare(String(a.at)) || b.id - a.id; });
   }
 
-  /* ---------- Planering (fullversionen): matchstyrka ur egen modell (xG + resultat) och spelbolagsodds ---------- */
+  /* ---------- Planering (fullversionen): matchstyrka ur egen modell (xG + resultat) och externa marknadsdata ---------- */
   function poissonP(k, lam) { var f = 1; for (var i = 2; i <= k; i++) f *= i; return Math.exp(-lam) * Math.pow(lam, k) / f; }
   // Full tid enligt Poisson; oavgjort går till förlängning/straffar, fördelat lite efter styrka (otH = hemmalagets andel).
   function matchProbs(lH, lA) {
@@ -1212,23 +1212,23 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     r.lH = lH; r.lA = lA; r.sH = ms * h.sf * a.sa; r.sA = ms * a.sf * h.sa; r.src = 'modell';
     return r;
   }
-  // Spelbolagsodds går före modellen för vinstchansen (tre-vägs = full tid; två-vägs = inkl. förlängning). Totalmål skalar de väntade målen.
-  function blendOdds(m, o) {
+  // Externa marknadsdata går före modellen för segerchansen (tre-vägs = full tid; två-vägs = inkl. förlängning). Totalmål skalar de väntade målen.
+  function blendMarket(m, o) {
     if (!m || !o) return m;
     var r = Object.assign({}, m), win;
     if (o.pH != null && o.pA != null && o.pOT != null) { r.pH = o.pH; r.pA = o.pA; r.pOT = o.pOT; }
     else if (o.winH != null && o.winA != null) {
-      win = m.pH + m.pOT * m.otH; // modellens vinstchans inkl. förlängning
+      win = m.pH + m.pOT * m.otH; // modellens segerchans inkl. förlängning
       var k = win > 0 && win < 1 ? o.winH / win : 1, kA = win > 0 && win < 1 ? o.winA / (1 - win) : 1;
       r.pH = m.pH * k; r.pA = m.pA * kA; r.pOT = Math.max(0, 1 - r.pH - r.pA);
     } else return m;
     if (o.total > 0 && m.lH + m.lA > 0) { var s = o.total / (m.lH + m.lA); r.lH = m.lH * s; r.lA = m.lA * s; }
     var e0H = Math.exp(-r.lH), e0A = Math.exp(-r.lA);
     r.soH = e0A * (1 - e0H) + e0H * e0A * r.otH; r.soA = e0H * (1 - e0A) + e0H * e0A * (1 - r.otH);
-    r.src = 'odds';
+    r.src = 'market';
     return r;
   }
-  // En sida av matchen: vinstchans (inkl. förlängning), väntade mål för/emot, nolla och skott emot.
+  // En sida av matchen: segerchans (inkl. förlängning), väntade mål för/emot, nolla och skott emot.
   function planSide(g, home) {
     var otShare = home ? g.otH : 1 - g.otH;
     return { pReg: home ? g.pH : g.pA, pRegL: home ? g.pA : g.pH, pOTW: g.pOT * otShare, pOTL: g.pOT * (1 - otShare),
@@ -1563,10 +1563,10 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     var tg = transferGain([12, 3], [4, 5], 1);
     t('byten: två byten efter Fria byten = officiellt 0, inget avdrag gissas', [transferPenalty(2, false, 0), transferPenalty(2, false, null), transferPenalty(1, false, null), transferPenalty(9, true, null), transferPenalty(3, false, 10)], [0, null, 0, 0, 10]);
     var tgp = transferGain([8, 4], [2, 1], 1, 0);
-    t('bytesvinst: sparat byte (Fantasy SHL: inget avdrag) går före regeln', [tgp.penalty, tgp.net], [0, 9]);
-    t('bytesvinst: officiellt avdrag 10 vid tre byten med ett sparat', transferGain([5, 5, 5], [1, 1, 1], 2, 10).penalty, 10);
-    t('bytesvinst: in − ut − avdrag', [tg.gain, tg.penalty, tg.net, tg.unknown], [6, 10, -4, 0]);
-    t('bytesvinst: okänd poäng räknas', transferGain([7, null], [2], 0).unknown, 1);
+    t('bytesnetto: sparat byte (Fantasy SHL: inget avdrag) går före regeln', [tgp.penalty, tgp.net], [0, 9]);
+    t('bytesnetto: officiellt avdrag 10 vid tre byten med ett sparat', transferGain([5, 5, 5], [1, 1, 1], 2, 10).penalty, 10);
+    t('bytesnetto: in − ut − avdrag', [tg.gain, tg.penalty, tg.net, tg.unknown], [6, 10, -4, 0]);
+    t('bytesnetto: okänd poäng räknas', transferGain([7, null], [2], 0).unknown, 1);
     // Välj mitt lag
     var teams = [{ user_code: 'AAA' }, { user_code: 'BBB' }, { user_code: 'CCC' }];
     t('välj mitt lag: förval = angiven user_code', pickMyTeam(teams, { uc: 'BBB' }), 'BBB');
@@ -1621,7 +1621,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     t('händelser: ingen ägare = ingen rad, nyast först (lika tid: högst id)', fr.map(function (r) { return r.pid; }), [2, 3, 1]);
     t('händelser: min kapten ger plus-Impact, rivalernas spelare minus', [fr[2].imp, fr[1].imp, fr[2].mine, fr[1].mine], [6, -4.5, true, false]);
     t('händelser: mina poäng räknar kaptenen, svenskt namn eller Fantasy SHL:s', [fr[2].myPts, fr[2].label, fr[1].label, fr[0].label, fr[2].goal], [8, 'Mål', 'Assist', 'Okänd', true]);
-    // Planering: modell, odds, målvaktspoäng, svårighet, förväntade poäng
+    // Planering: modell, marknadsdata, målvaktspoäng, svårighet, förväntade poäng
     var mp = matchProbs(3.2, 2.4);
     t('planering: sannolikheter summerar till 1', Math.round((mp.pH + mp.pA + mp.pOT) * 1e6) / 1e6, 1);
     t('planering: starkare hemmalag vinner oftare', mp.pH > mp.pA, true);
@@ -1629,11 +1629,11 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     var mg = modelGame(mdl, 'AAA', 'BBB'), mgr = modelGame(mdl, 'BBB', 'AAA');
     t('planering: bättre lag får fler väntade mål, okänt lag = ligasnitt', [mg.lH > mg.lA, Math.round(modelGame(mdl, 'XXX', 'YYY').lH * 100) / 100], [true, Math.round(2.8 * Math.sqrt(1.1) * 100) / 100]);
     t('planering: hemmafördel', mg.pH > mgr.pA, true);
-    var bo = blendOdds(mg, { pH: 0.3, pOT: 0.2, pA: 0.5, total: 6 });
-    t('planering: tre-vägs odds går före modellen och skalar målen', [bo.src, bo.pA, Math.round((bo.lH + bo.lA) * 100) / 100], ['odds', 0.5, 6]);
-    t('planering: inga odds = modellen', blendOdds(mg, null).src, 'modell');
+    var bo = blendMarket(mg, { pH: 0.3, pOT: 0.2, pA: 0.5, total: 6 });
+    t('planering: tre-vägs marknadsdata går före modellen och skalar målen', [bo.src, bo.pA, Math.round((bo.lH + bo.lA) * 100) / 100], ['market', 0.5, 6]);
+    t('planering: ingen marknadsdata = modellen', blendMarket(mg, null).src, 'modell');
     var sd = planSide(mg, true), sa2 = planSide(mg, false);
-    t('planering: vinstchanserna för båda lagen summerar till 1', Math.round((sd.p + sa2.p) * 1e6) / 1e6, 1);
+    t('planering: segerchanserna för båda lagen summerar till 1', Math.round((sd.p + sa2.p) * 1e6) / 1e6, 1);
     t('planering: målvaktspoäng högre mot svagare lag', gkPoints(sd) > gkPoints(sa2), true);
     t('planering: svårighet 1–5', [fdr(0.7), fdr(0.5), fdr(0.3)], [1, 3, 5]);
     var pr0 = { p: 'CE', s: { gp: 10, ppg: 4, gax: 0 }, f: { ppg: 6 } }, lucky = { p: 'CE', s: { gp: 10, ppg: 4, gax: 3 }, f: { ppg: 6 } };
@@ -1682,7 +1682,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     t('kvitto utespelare: rader och poäng', breakdownRows(sk).map(function (r) { return r.label + ':' + r.stat + ':' + r.points; }),
       ['Istid:17:16:2', 'Assist:1:3', 'Plus (+/-):+2:4', 'Skott på mål:1:0', 'Tacklingar:3:1']);
     var gk = { name: 'Adam Åhman', team: 'VLH', gk: true, raw: { TOI: 3712, GA: 3, SVS: 25, SOGA: 28 }, pts: { GPI: 1, TOI: 1, SVS: 5, GA: -3, OTW: 2 }, total: 6 };
-    t('kvitto målvakt: spelat, istid, vinst ÖT, räddningar, insläppta', breakdownRows(gk).map(function (r) { return r.key + ':' + r.stat + ':' + r.points; }),
+    t('kvitto målvakt: spelat, istid, seger ÖT, räddningar, insläppta', breakdownRows(gk).map(function (r) { return r.key + ':' + r.stat + ':' + r.points; }),
       ['GPI:ja:1', 'TOI:61:52:1', 'OTW:✓:2', 'SVS:25 av 28 skott:5', 'GA:3:-3']);
     var snd = { games: { '1': { start: '2026-09-22T17:00:00Z', players: [sk, gk] }, '2': { start: '2026-09-19T13:15:00Z', players: [{ name: 'Paul LaDue', team: 'RBK', raw: {}, pts: {}, total: 0 }] } } };
     var six = snIndex(snd);
@@ -1924,11 +1924,11 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     goalie: [
       ['GPI', 'Spelat match', '1 p'],
       ['TOI', 'Istid över 40:00', '1 p för 40:01 eller mer'],
-      ['W', 'Vinst', '3 p vid vinst under full tid'],
-      ['OTW', 'Vinst efter förl./straffar', '2 p'],
+      ['W', 'Seger', '3 p vid seger under full tid'],
+      ['OTW', 'Seger efter förl./straffar', '2 p'],
       ['OTL', 'Förlust efter förl./straffar', '1 p'],
       ['SVS', 'Räddningar', '1 p per fem räddningar'],
-      ['SO', 'Hållen nolla', '4 p vid vinst utan insläppta mål (inkl. övertid)'],
+      ['SO', 'Hållen nolla', '4 p vid seger utan insläppta mål (inkl. övertid)'],
       ['GA', 'Insläppta mål', '−1 p per insläppt mål (vid förlust på straffar räknas det avgörande straffmålet)'],
       ['G', 'Mål', '10 p per mål'],
       ['A', 'Assist', '3 p per assist'],
@@ -2071,7 +2071,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
 
   var FSL = { SCORING: SCORING, breakdownRows: breakdownRows, mergeOfficial: mergeOfficial, snIndex: snIndex, snLookup: snLookup, mmss: mmss, qrMatrix: qrMatrix, qrSvg: qrSvg, stripSensitive: stripSensitive, CARDS: CARDS, normCard: normCard, activeCard: activeCard, usedCards: usedCards, seasonCards: seasonCards, flattenLineup: flattenLineup,
     posClass: posClass, ageAt: ageAt, computeMultiplier: computeMultiplier, effectiveMultiplier: effectiveMultiplier, basePoints: basePoints,
-    prepareTeam: prepareTeam, inferCard: inferCard, transfersDiff: transfersDiff, transferGain: transferGain, transferPenalty: transferPenalty, pickMyTeam: pickMyTeam, ownership: ownership, impact: impact, rivalPlayers: rivalPlayers, weekHighlights: weekHighlights, multReason: multReason, addFictive: addFictive, priceStep: priceStep, priceNeed: priceNeed, priceForm: priceForm, priceZeroPath: priceZeroPath, squadAlerts: squadAlerts, lineupAlerts: lineupAlerts, feedSlim: feedSlim, feedRows: feedRows, matchProbs: matchProbs, modelGame: modelGame, blendOdds: blendOdds, planSide: planSide, gkPoints: gkPoints, fdr: fdr, expPoints: expPoints, fold: fold, squadPolicy: squadPolicy, ageTag: ageTag, priceTier: priceTier, chooseLeague: chooseLeague, rivalCompare: rivalCompare,
+    prepareTeam: prepareTeam, inferCard: inferCard, transfersDiff: transfersDiff, transferGain: transferGain, transferPenalty: transferPenalty, pickMyTeam: pickMyTeam, ownership: ownership, impact: impact, rivalPlayers: rivalPlayers, weekHighlights: weekHighlights, multReason: multReason, addFictive: addFictive, priceStep: priceStep, priceNeed: priceNeed, priceForm: priceForm, priceZeroPath: priceZeroPath, squadAlerts: squadAlerts, lineupAlerts: lineupAlerts, feedSlim: feedSlim, feedRows: feedRows, matchProbs: matchProbs, modelGame: modelGame, blendMarket: blendMarket, planSide: planSide, gkPoints: gkPoints, fdr: fdr, expPoints: expPoints, fold: fold, squadPolicy: squadPolicy, ageTag: ageTag, priceTier: priceTier, chooseLeague: chooseLeague, rivalCompare: rivalCompare,
     parseShare: parseShare, parseAnyInput: parseAnyInput, buildShareQuery: buildShareQuery, customLeagues: customLeagues, searchTeams: searchTeams, MAX_LEAGUE_TEAMS: MAX_LEAGUE_TEAMS, makeDemo: makeDemo, selftest: selftest };
   root.FSL = FSL;
   if (typeof module !== 'undefined' && module.exports) module.exports = FSL;
@@ -3537,10 +3537,10 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
         return '<button type="button" class="schdd-it" data-schhide="' + esc(r.code) + '" role="checkbox" aria-checked="' + !hide[r.code] + '"><span class="cb" aria-hidden="true"></span>' + esc(r.name) + '</button>';
       }).join('') + '</div></details>';
     rows = rows.filter(function (r) { return !hide[r.code]; });
-    // Fullversionen: färga efter antal matcher (som tidigare) eller svårighet (vinstchans ur modell/odds).
+    // Fullversionen: färga efter antal matcher (som tidigare) eller svårighet (segerchans ur modell/marknadsdata).
     var diffMode = FEATURES.planner && S.schMode === 'd' && !!(S.plan && S.plan.model);
     var modeCtl = FEATURES.planner ? '<div class="pn-ctrl"><span class="pn-lbl">Färga efter</span><span class="pn-seg"><button type="button" data-schmode="n" aria-pressed="' + (S.schMode !== 'd') + '">Antal matcher</button><button type="button" data-schmode="d" aria-pressed="' + (S.schMode === 'd') + '">Svårighet</button></span>' +
-      (S.schMode === 'd' ? (diffMode ? '<span class="small">' + [1, 2, 3, 4, 5].map(function (k) { return '<span class="fxkey pn-d' + k + '">' + (k === 1 ? '1 lätt' : k === 5 ? '5 svår' : k) + '</span>'; }).join(' ') + ' <span class="muted">vinstchans inkl. förlängning</span></span>'
+      (S.schMode === 'd' ? (diffMode ? '<span class="small">' + [1, 2, 3, 4, 5].map(function (k) { return '<span class="fxkey pn-d' + k + '">' + (k === 1 ? '1 lätt' : k === 5 ? '5 svår' : k) + '</span>'; }).join(' ') + ' <span class="muted">segerchans inkl. förlängning</span></span>'
         : '<span class="small muted">' + (S.plan && S.plan.state === 'none' ? 'Planeringsdatan saknas – visar antal matcher.' : '<span class="spin sm"></span> Hämtar modellen…') + '</span>') : '') + '</div>' : '';
     var head = '<tr><th class="club">Lag</th>' + weeks.map(function (n) {
       var r = roundObj(n) || {};
@@ -3560,11 +3560,11 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
         r.cells.map(function (gs, i) {
           if (!weekGames(weeks[i])) return '<td><div class="fx1"><span class="muted">…</span></div></td>';
           var k = Math.min(gs.length, 3);
-          if (diffMode) { // svårighet: varje match färgas efter vinstchansen (modell eller odds)
+          if (diffMode) { // svårighet: varje match färgas efter segerchansen (modell eller marknadsdata)
             return '<td><div class="fx1" style="background:#ffffff08"><span class="fxn">' + gs.length + '</span>' + (gs.length ? gs.map(function (g) {
               var pg = planGame({ home_team_id: g.home ? r.code : g.opp, away_team_id: g.home ? g.opp : r.code, start_time: g.time });
               var sd = pg ? FSL.planSide(pg, g.home) : null;
-              return sd ? '<span class="fxd pn-d' + FSL.fdr(sd.p) + '" title="' + esc(fmtDate(g.time) + ' · ' + (sd.src === 'odds' ? 'spelbolagsodds' : 'modell')) + '">' + esc(g.opp) + ' <i>' + (g.home ? 'H' : 'B') + '</i> ' + Math.round(sd.p * 100) + '%</span>'
+              return sd ? '<span class="fxd pn-d' + FSL.fdr(sd.p) + '" title="' + esc(fmtDate(g.time) + ' · ' + /*FULL{*/(sd.src === 'market' ? 'spelbolagsodds' : 'modell')/*PUBLIC:'modell'}FULL*/) + '">' + esc(g.opp) + ' <i>' + (g.home ? 'H' : 'B') + '</i> ' + Math.round(sd.p * 100) + '%</span>'
                 : '<span class="fxo">' + esc(clubLabel(g.opp)) + ' <i>' + (g.home ? 'H' : 'B') + '</i></span>';
             }).join(' ') : '<i class="muted">ingen match</i>') + '</div></td>';
           }
@@ -3851,8 +3851,8 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       '<p class="small muted" style="margin:8px 0 0"><b>Impact</b> = poängen × din multiplikator minus rivalernas snitt, alltså vad händelsen betyder för dig mot ligan. Bara spelare som något lag i ligan äger visas, och poängen är Fantasy SHL:s officiella utan kapten och kort. Tryck på en spelare för spelarkortet. Nya mål syns efter cirka 1–2 minuter, och statistik som istid och skott kommer lite senare.</p></div>';
   }
 
-  /* ---------- Planering (fullversionen): egen modell, spelbolagsodds och underliggande statistik ---------- */
-  // Data från GitHub-jobben: FR_PLAN.base + model.json/season.json (öppen matchstatistik) och FR_PLAN.odds (fullversionens repo).
+  /* ---------- Planering (fullversionen): egen modell, marknadsdata och underliggande statistik ---------- */
+  // Data från GitHub-jobben: FR_PLAN.base + model.json/season.json (öppen matchstatistik) och FR_PLAN.market (fullversionens repo).
   // Allt är GET utan inloggning. Hämtas när fliken (eller svårighetsläget i Spelschema) öppnas, högst var 30:e minut.
   var PLAN = window.FR_PLAN && typeof window.FR_PLAN === 'object' ? window.FR_PLAN : {};
   var planUrlOk = function (u) { return typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/.test(u); };
@@ -3873,11 +3873,11 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       return u ? fetch(u + (u.indexOf('?') >= 0 ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' })
         .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }) : Promise.resolve(null);
     };
-    Promise.all([get(base + 'model.json'), get(base + 'season.json'), get(planUrlOk(PLAN.odds) ? PLAN.odds : '')]).then(function (d) {
+    Promise.all([get(base + 'model.json'), get(base + 'season.json'), get(planUrlOk(PLAN.market) ? PLAN.market : '')]).then(function (d) {
       if (d[0] && d[0].teams) P.model = d[0];
       if (d[1] && Array.isArray(d[1].players)) P.season = d[1];
-      P.odds = d[2] && d[2].available && Array.isArray(d[2].games) ? d[2] : null;
-      P.state = P.model ? 'ok' : 'none'; P.at = Date.now(); P.oddsIdx = null; P.seasonIdx = null;
+      P.market = d[2] && d[2].available && Array.isArray(d[2].games) ? d[2] : null;
+      P.state = P.model ? 'ok' : 'none'; P.at = Date.now(); P.marketIdx = null; P.seasonIdx = null;
       rerenderPlan();
     });
   }
@@ -3885,12 +3885,12 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
   function pnF(v, d) { return v == null || !isFinite(v) ? '–' : Number(v).toFixed(d).replace('.', ','); }
   function pnS(v, d) { return v == null || !isFinite(v) ? '–' : (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(v).toFixed(d).replace('.', ','); }
   function dayKey(iso) { var d = new Date(iso); return isNaN(d) ? '' : d.toISOString().slice(0, 10); }
-  function oddsFor(g) {
-    var P = S.plan; if (!P || !P.odds) return null;
-    if (!P.oddsIdx) { P.oddsIdx = {}; P.odds.games.forEach(function (o) { P.oddsIdx[dayKey(o.start) + '|' + o.home + '|' + o.away] = o; }); }
-    return P.oddsIdx[dayKey(g.start_time) + '|' + g.home_team_id + '|' + g.away_team_id] || null;
+  function marketFor(g) {
+    var P = S.plan; if (!P || !P.market) return null;
+    if (!P.marketIdx) { P.marketIdx = {}; P.market.games.forEach(function (o) { P.marketIdx[dayKey(o.start) + '|' + o.home + '|' + o.away] = o; }); }
+    return P.marketIdx[dayKey(g.start_time) + '|' + g.home_team_id + '|' + g.away_team_id] || null;
   }
-  function planGame(g) { var P = S.plan; return P && P.model ? FSL.blendOdds(FSL.modelGame(P.model, g.home_team_id, g.away_team_id), oddsFor(g)) : null; }
+  function planGame(g) { var P = S.plan; return P && P.model ? FSL.blendMarket(FSL.modelGame(P.model, g.home_team_id, g.away_team_id), marketFor(g)) : null; }
   // Statnet-spelare (season.json) för en fantasyspelare: klubb + namn, annars samma efternamn och förnamnsinitial i klubben.
   function seasonRow(name, club) {
     var P = S.plan; if (!P || !P.season) return null;
@@ -3928,7 +3928,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
   // Förklaring till varje kolumn: visas som tooltip på rubriken och i raden "Förkortningar" under tabellen.
   var PN_TIPS = {
     n: 'Antal matcher i perioden', att: 'Anfall: väntade mål totalt i perioden (högt = bra för forwards)',
-    def: 'Försvar: väntade målvaktspoäng i perioden (vinst, nolla, insläppta mål, räddningar)', diff: 'Svårighet 1–5 i snitt (1 = lätta motståndare, 5 = svåra)',
+    def: 'Försvar: väntade målvaktspoäng i perioden (seger, nolla, insläppta mål, räddningar)', diff: 'Svårighet 1–5 i snitt (1 = lätta motståndare, 5 = svåra)',
     cf: 'CF% (Corsi): lagets andel av alla skottförsök i fem mot fem. Över 50 = mest puck', xgfp: 'xGF%: lagets andel av de väntade målen i fem mot fem',
     xgf60: 'xGF/60: väntade mål för per 60 minuter i fem mot fem', xga60: 'xGA/60: väntade mål emot per 60 minuter i fem mot fem (lågt = bra försvar)',
     pdo: 'PDO: skottprocent + räddningsprocent. Runt 100 normalt; högt = tur, lågt = otur',
@@ -3960,10 +3960,10 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     var teams = planTeams(rounds), mu = Number(P.model.mu) || 2.8, sea = P.season || { teams: {}, players: [] };
     var me = S.entries[S.myUc], myClubs = {};
     if (me && me.status === 'ok') me.players.forEach(function (p) { myClubs[p.club_id] = 1; });
-    var hasOdds = false;
+    var hasMarket = false;
     var rows = Object.keys(teams).map(function (c) {
       var t = teams[c], u = ((sea.teams[c] || {})[S.planPer]) || {};
-      if (t.all.some(function (x) { return x.src === 'odds'; })) hasOdds = true;
+      if (t.all.some(function (x) { return x.src === 'market'; })) hasMarket = true;
       return { code: c, name: clubLabel(c), n: t.all.length, per: t.per,
         att: t.all.reduce(function (s, x) { return s + x.xgf; }, 0), def: t.all.reduce(function (s, x) { return s + FSL.gkPoints(x); }, 0),
         diff: t.all.length ? t.all.reduce(function (s, x) { return s + FSL.fdr(x.p); }, 0) / t.all.length : 9,
@@ -3979,7 +3979,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       var cells = r.per.map(function (gs) {
         if (!gs.length) return '<td><span class="pn-dg none">ingen match</span></td>';
         return '<td><div class="pn-cell">' + gs.map(function (x) {
-          return '<span class="pn-dg pn-d' + FSL.fdr(x.p) + '" title="' + esc(fmtDate(x.start) + ' · väntade mål ' + pnF(x.xgf, 1) + '–' + pnF(x.xga, 1)) + '">' + esc(x.opp) + ' <i>' + (x.home ? 'H' : 'B') + '</i> ' + Math.round(x.p * 100) + '%' + (x.src === 'odds' ? '<span class="pn-src o">ODDS</span>' : '') + '</span>';
+          return '<span class="pn-dg pn-d' + FSL.fdr(x.p) + '" title="' + esc(fmtDate(x.start) + ' · väntade mål ' + pnF(x.xgf, 1) + '–' + pnF(x.xga, 1)) + '">' + esc(x.opp) + ' <i>' + (x.home ? 'H' : 'B') + '</i> ' + Math.round(x.p * 100) + '%' + /*FULL{*/(x.src === 'market' ? '<span class="pn-src o">ODDS</span>' : '')/*PUBLIC:''}FULL*/ + '</span>';
         }).join('') + '</div></td>';
       }).join('');
       var d = Math.round(r.diff), filled = Math.max(0, Math.min(5, 6 - d));
@@ -3993,9 +3993,9 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     var upd = P.model.updated ? new Date(P.model.updated).toLocaleString('sv-SE', { timeZone: SE_TZ, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
     var ctrl = '<div class="card"><div class="pn-ctrl"><span class="pn-lbl">Horisont</span><span class="pn-seg">' + seg('data-pnn', 1, S.planN, '1 omg') + seg('data-pnn', 3, S.planN, '3 omg') + seg('data-pnn', 5, S.planN, '5 omg') + '</span>' +
       '<span class="pn-lbl">Underliggande mått</span><span class="pn-seg">' + seg('data-pnper', 's', S.planPer, 'Säsong') + seg('data-pnper', 'f', S.planPer, 'Senaste 5') + '</span>' +
-      '<span class="small muted">Källa per match: <span class="pn-src o">ODDS</span> spelbolagsodds' + (hasOdds ? '' : ' (inga just nu)') + ' · <span class="pn-src m">MODELL</span> egen modell (xG + resultat) · ' + esc(P.model.games || 0) + ' matcher · uppdaterad ' + esc(upd) + '</span></div></div>';
+      /*FULL{*/'<span class="small muted">Källa per match: <span class="pn-src o">ODDS</span> spelbolagsodds' + (hasMarket ? '' : ' (inga just nu)') + ' · '/*PUBLIC:'<span class="small muted">Källa per match: '}FULL*/ + '<span class="pn-src m">MODELL</span> egen modell (xG + resultat) · ' + esc(P.model.games || 0) + ' matcher · uppdaterad ' + esc(upd) + '</span></div></div>';
     var teamCard = '<div class="card"><h2>Bäst matcher – lag <span class="chip">omg ' + esc(rounds[0]) + (rounds.length > 1 ? '–' + esc(rounds[rounds.length - 1]) : '') + '</span></h2>' +
-      '<p class="small muted" style="margin:0 0 8px"><b>Anfall</b> = väntade mål totalt i perioden (bra för forwards). <b>Försvar</b> = väntade målvaktspoäng (vinst, nolla, insläppta, räddningar). Rutorna: motståndare, H/B och vinstchans – färgen visar svårighet. Tryck på en rubrik för att sortera.</p>' +
+      '<p class="small muted" style="margin:0 0 8px"><b>Anfall</b> = väntade mål totalt i perioden (bra för forwards). <b>Försvar</b> = väntade målvaktspoäng (seger, nolla, insläppta, räddningar). Rutorna: motståndare, H/B och segerchans – färgen visar svårighet. Tryck på en rubrik för att sortera.</p>' +
       '<div class="scroll"><table class="pn-t">' + head + '<tbody>' + body + '</tbody></table></div>' +
       pnLegend(['diff', 'cf', 'xgfp', 'xgf60', 'xga60', 'pdo'], ['Svårighet', 'CF%', 'xGF%', 'xGF/60', 'xGA/60', 'PDO']) + '</div>';
     el.innerHTML = ctrl + alertCard() + teamCard + buyCard(teams, mu, sea) + planExplain();
@@ -4107,7 +4107,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       '<dt>ixG / iCF</dt><dd>Spelarens egna väntade mål och egna skottförsök. Mål − ixG över noll = fler mål än chanserna motiverar (tur eller vass skytt).</dd>' +
       '<dt>PDO</dt><dd>Skottprocent + räddningsprocent i fem mot fem. Runt 100 är normalt; långt över = tur som brukar gå över, långt under = otur.</dd>' +
       '<dt>GSAx</dt><dd>Målvaktens räddade mål jämfört med xG mot. Plus = bättre än snittet.</dd>' +
-      '<dt>Modellen</dt><dd>Lagens anfalls- och försvarsstyrka räknas från säsongens xG (70 %) och mål (30 %), nyare matcher väger mer, med hemmafördel. Finns spelbolagsodds används de för vinstchansen. Allt är vägledande.</dd>' +
+      '<dt>Modellen</dt><dd>Lagens anfalls- och försvarsstyrka räknas från säsongens xG (70 %) och mål (30 %), nyare matcher väger mer, med hemmafördel. ' + /*FULL{*/'Finns spelbolagsodds används de för segerchansen. '/*PUBLIC:''}FULL*/ + 'Allt är vägledande.</dd>' +
       '<dt>Saknas</dt><dd>Corsi och xG "på isen" per spelare går inte att räkna: Statnet anger bara vilka som var på isen vid mål, inte vid skott.</dd>' +
       '</dl></details></div>';
   }
