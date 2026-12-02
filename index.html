@@ -631,11 +631,11 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     <button data-tab="mine" aria-selected="true"><i class="ti ti-mine" aria-hidden="true"></i><span>Mitt lag</span></button>
     <button data-tab="league" aria-selected="false"><i class="ti ti-league" aria-hidden="true"></i><span>Ligan</span></button>
     <button data-tab="transfers" aria-selected="false"><i class="ti ti-transfers" aria-hidden="true"></i><span>Byten</span></button>
-    <button data-tab="upcoming" aria-selected="false"><i class="ti ti-upcoming" aria-hidden="true"></i><span>Kommande</span></button>
+    <button data-tab="upcoming" aria-selected="false" class="hidden"><i class="ti ti-upcoming" aria-hidden="true"></i><span>Kommande</span></button>
     <button data-tab="schedule" aria-selected="false" class="hidden"><i class="ti ti-schedule" aria-hidden="true"></i><span>Spelschema</span></button>
     <button data-tab="planner" aria-selected="false" class="hidden"><i class="ti ti-schedule" aria-hidden="true"></i><span>Planering</span></button>
     <button data-tab="feed" aria-selected="false" class="hidden"><i class="ti ti-schedule" aria-hidden="true"></i><span>Händelser</span></button>
-    <button data-tab="price" aria-selected="false" class="hidden"><i class="ti ti-schedule" aria-hidden="true"></i><span>Pris</span></button>
+    <button data-tab="price" aria-selected="false" class="hidden"><i class="ti ti-upcoming" aria-hidden="true"></i><span>Pris</span></button>
     <button data-tab="season" aria-selected="false"><i class="ti ti-season" aria-hidden="true"></i><span>Säsong</span></button>
     <button data-tab="rivals" aria-selected="false" class="hidden"><i class="ti ti-rivals" aria-hidden="true"></i><span>Rivalernas spelare</span></button>
   </nav>
@@ -675,7 +675,8 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       <li><i class="ab-ic ab-mine" aria-hidden="true"></i><div><b>Live-poäng per spelare</b> med poängkvitto: mål, assist, istid, skott, tekningar och räddningar – exakt som Fantasy SHL räknar.</div></li>
       <li><i class="ab-ic ab-league" aria-hidden="true"></i><div><b>Ligan och rivalerna</b> – allas lag, kaptener och coachkort efter deadline, med tabell för omgången och totalt.</div></li>
       <li><i class="ab-ic ab-transfers" aria-hidden="true"></i><div><b>Byten</b> – vem som vann och vem som förlorade på veckans byten, i poäng och netto efter avdrag.</div></li>
-      <li><i class="ab-ic ab-upcoming" aria-hidden="true"></i><div><b>Kommande matcher</b> – hur många matcher dina spelare har nästa omgång, och vem som sitter på bänken.</div></li>
+      <li><i class="ab-ic ab-upcoming" aria-hidden="true"></i><div><b>Spelschema</b> – hur många matcher varje lag har de kommande omgångarna och hur svåra de är, och vilka av dina spelare som spelar.</div></li>
+      <li><i class="ab-ic ab-upcoming" aria-hidden="true"></i><div><b>Pris</b> – vad som krävs i nästa match för att dina spelares pris ska stiga eller sjunka, och hur det troligen går.</div></li>
       <li><i class="ab-ic ab-season" aria-hidden="true"></i><div><b>Säsongen</b> – vilka coachkort varje lag har spelat och vilka som finns kvar.</div></li>
     </ul>
     <h2>Så kommer du igång</h2>
@@ -721,7 +722,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
 <aside class="ad-slot" data-slot="footer" aria-label="Annons" hidden></aside>
 <section id="selftest" class="card hidden"></section>
 
-<p class="foot">Fantasy Rinken v2.2.18 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
+<p class="foot">Fantasy Rinken v2.2.19 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
 </main>
 
 <dialog id="shareDlg" class="sharedlg">
@@ -1167,6 +1168,23 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     for (var i = 0; i < (n || 5); i++) { h.push(pts || 0); p = Math.round((p + priceStep(p, h) / 10) * 10) / 10; out.push(p); }
     return out;
   }
+  // Prognos för nästa match: om spelaren tar lika många poäng som i en av sina senaste n matcher med istid,
+  // hur ofta stiger, står eller sjunker priset? Andelar 0–1. null = ingen ändring möjlig än.
+  function priceOutlook(price, hist, n) {
+    if (!priceNeed(price, hist)) return null;
+    var sample = (hist || []).slice(-(n || 10)), c = { up: 0, same: 0, down: 0 };
+    sample.forEach(function (x) { var d = priceStep(price, hist.concat([x])); if (d > 0) c.up++; else if (d < 0) c.down++; else c.same++; });
+    var k = sample.length;
+    return { n: k, up: c.up / k, same: c.same / k, down: c.down / k, avg: sample.reduce(function (a, b) { return a + b; }, 0) / k };
+  }
+  // Hur långt poängen i en match räcker: ≥ 100 % = upp (poäng / krav för upp), ≤ −100 % = ned (−(1 + underskott / gräns)),
+  // däremellan oförändrat (andel av kravet för upp). need = priceNeed före matchen.
+  function pricePct(pts, need) {
+    if (!need) return null;
+    if (pts < need.keep) return -Math.round((1 + (need.keep - pts) / Math.max(need.keep, 1)) * 100);
+    if (pts >= need.up) return Math.max(100, Math.round(pts / Math.max(need.up, 1) * 100));
+    return Math.min(99, Math.round(pts / Math.max(need.up, 1) * 100));
+  }
   function priceForm(hist) { var n = (hist || []).length; return n >= PRICE_NEED ? (2 * hist[n - 1] + hist[n - 2] + hist[n - 3]) / 4 : null; }
 
   /* ---------- Händelser (fullversionen): Fantasy SHL:s poänghändelser för spelare som ligan äger ---------- */
@@ -1606,6 +1624,11 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     t('pris: stormatch och sedan bara istid (2 p)', priceZeroPath(7.1, [4, 4, 20], 4, 2), [7.2, 7.3, 7.2, 7.1]);
     t('pris: bara istid (2 p) håller ett lågt pris', priceZeroPath(5.0, [2, 2, 2], 2, 2), [5.0, 5.0]);
     t('pris: 0 p före tredje spelade matchen ändrar inget', priceZeroPath(6.0, [5], 2), [6.0, 6.0]);
+    var po = priceOutlook(8.0, [4, 6, 0, 8], 4);
+    t('pris: prognos nästa match ur senaste matcherna', [po.n, po.up, po.same, po.down], [4, 0.25, 0.5, 0.25]);
+    t('pris: ingen prognos före andra spelade matchen', priceOutlook(6.0, [3], 10), null);
+    t('pris: procent mot gränsen (upp vid 9, oförändrat från 4)', [pricePct(14, { up: 9, keep: 4 }), pricePct(9, { up: 9, keep: 4 }), pricePct(6, { up: 9, keep: 4 }), pricePct(3, { up: 9, keep: 4 }), pricePct(-2, { up: 9, keep: 4 })], [156, 100, 67, -125, -250]);
+    t('pris: procent utan krav = ingen', pricePct(5, null), null);
     var gf = addFictive([{ user_code: 'a', total_points: 300, points: 40, rank: 1 }, { user_code: 'b', total_points: 250, points: 70, rank: 2 }, { user_code: 'c', total_points: 250, points: 10, rank: 2 }],
       { user_code: 'me', total_points: 260, points: 50, rank: 7 });
     t('gästliga: mitt lag läggs in med beräknad placering, lika poäng delar placering', gf.map(function (x) { return x.user_code + x.rank + (x.fictive ? '*' : ''); }), ['a1', 'me2*', 'b3', 'c3']);
@@ -2071,7 +2094,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
 
   var FSL = { SCORING: SCORING, breakdownRows: breakdownRows, mergeOfficial: mergeOfficial, snIndex: snIndex, snLookup: snLookup, mmss: mmss, qrMatrix: qrMatrix, qrSvg: qrSvg, stripSensitive: stripSensitive, CARDS: CARDS, normCard: normCard, activeCard: activeCard, usedCards: usedCards, seasonCards: seasonCards, flattenLineup: flattenLineup,
     posClass: posClass, ageAt: ageAt, computeMultiplier: computeMultiplier, effectiveMultiplier: effectiveMultiplier, basePoints: basePoints,
-    prepareTeam: prepareTeam, inferCard: inferCard, transfersDiff: transfersDiff, transferGain: transferGain, transferPenalty: transferPenalty, pickMyTeam: pickMyTeam, ownership: ownership, impact: impact, rivalPlayers: rivalPlayers, weekHighlights: weekHighlights, multReason: multReason, addFictive: addFictive, priceStep: priceStep, priceNeed: priceNeed, priceForm: priceForm, priceZeroPath: priceZeroPath, squadAlerts: squadAlerts, lineupAlerts: lineupAlerts, feedSlim: feedSlim, feedRows: feedRows, matchProbs: matchProbs, modelGame: modelGame, blendMarket: blendMarket, planSide: planSide, gkPoints: gkPoints, fdr: fdr, expPoints: expPoints, fold: fold, squadPolicy: squadPolicy, ageTag: ageTag, priceTier: priceTier, chooseLeague: chooseLeague, rivalCompare: rivalCompare,
+    prepareTeam: prepareTeam, inferCard: inferCard, transfersDiff: transfersDiff, transferGain: transferGain, transferPenalty: transferPenalty, pickMyTeam: pickMyTeam, ownership: ownership, impact: impact, rivalPlayers: rivalPlayers, weekHighlights: weekHighlights, multReason: multReason, addFictive: addFictive, priceStep: priceStep, priceNeed: priceNeed, priceForm: priceForm, priceZeroPath: priceZeroPath, priceOutlook: priceOutlook, pricePct: pricePct, squadAlerts: squadAlerts, lineupAlerts: lineupAlerts, feedSlim: feedSlim, feedRows: feedRows, matchProbs: matchProbs, modelGame: modelGame, blendMarket: blendMarket, planSide: planSide, gkPoints: gkPoints, fdr: fdr, expPoints: expPoints, fold: fold, squadPolicy: squadPolicy, ageTag: ageTag, priceTier: priceTier, chooseLeague: chooseLeague, rivalCompare: rivalCompare,
     parseShare: parseShare, parseAnyInput: parseAnyInput, buildShareQuery: buildShareQuery, customLeagues: customLeagues, searchTeams: searchTeams, MAX_LEAGUE_TEAMS: MAX_LEAGUE_TEAMS, makeDemo: makeDemo, selftest: selftest };
   root.FSL = FSL;
   if (typeof module !== 'undefined' && module.exports) module.exports = FSL;
@@ -2088,7 +2111,8 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
   // Utgåva: bygg.py sätter window.FR_EDITION = 'full' i din egen version (alla funktioner). Utan den: publik (GitHub/kompisar).
   var SE_TZ = 'Europe/Stockholm'; // alla tider visas i svensk tid, oavsett besökarens dator
   var FULL = window.FR_EDITION === 'full';
-  var FEATURES = { impact: false, nameSearch: false, rival: false, share: false, schedule: FULL, seasonNext: FULL, rivals: FULL, planner: FULL, feed: FULL, guest: FULL, price: FULL };
+  var FEATURES = { impact: false, nameSearch: false, rival: false, share: false, schedule: true, seasonNext: FULL, rivals: FULL, planner: FULL, feed: FULL, guest: FULL, price: true,
+    difficulty: FULL || !!(window.FR_PLAN && typeof window.FR_PLAN.base === 'string') }; // svårighet i Spelschema: egen modell (öppen matchstatistik)
   // Användningsstatistik (bara publika utgåvan, när bygg.json har "goatcounter"): ett GET-anrop (bild) till GoatCounter
   // med LAGNAMN och liga när någon tar fram sitt lag. Aldrig user_code, inga cookies. Högst en gång per lag och webbläsarsession.
   var STATS = typeof window.FR_STATS === 'string' && /^[a-z0-9-]{2,50}$/.test(window.FR_STATS) ? window.FR_STATS : null;
@@ -3540,8 +3564,8 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       }).join('') + '</div></details>';
     rows = rows.filter(function (r) { return !hide[r.code]; });
     // Fullversionen: färga efter antal matcher (som tidigare) eller svårighet (segerchans ur modell/marknadsdata).
-    var diffMode = FEATURES.planner && S.schMode === 'd' && !!(S.plan && S.plan.model);
-    var modeCtl = FEATURES.planner ? '<div class="pn-ctrl"><span class="pn-lbl">Färga efter</span><span class="pn-seg"><button type="button" data-schmode="n" aria-pressed="' + (S.schMode !== 'd') + '">Antal matcher</button><button type="button" data-schmode="d" aria-pressed="' + (S.schMode === 'd') + '">Svårighet</button></span>' +
+    var diffMode = FEATURES.difficulty && S.schMode === 'd' && !!(S.plan && S.plan.model);
+    var modeCtl = FEATURES.difficulty ? '<div class="pn-ctrl"><span class="pn-lbl">Färga efter</span><span class="pn-seg"><button type="button" data-schmode="n" aria-pressed="' + (S.schMode !== 'd') + '">Antal matcher</button><button type="button" data-schmode="d" aria-pressed="' + (S.schMode === 'd') + '">Svårighet</button></span>' +
       (S.schMode === 'd' ? (diffMode ? '<span class="small">' + [1, 2, 3, 4, 5].map(function (k) { return '<span class="fxkey pn-d' + k + '">' + (k === 1 ? '1 lätt' : k === 5 ? '5 svår' : k) + '</span>'; }).join(' ') + ' <span class="muted">segerchans inkl. förlängning</span></span>'
         : '<span class="small muted">' + (S.plan && S.plan.state === 'none' ? 'Planeringsdatan saknas – visar antal matcher.' : '<span class="spin sm"></span> Hämtar modellen…') + '</span>') : '') + '</div>' : '';
     var head = '<tr><th class="club">Lag</th>' + weeks.map(function (n) {
@@ -3634,7 +3658,9 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
   }
   function loadPrices() {
     if (!FEATURES.price || S.priceBusy) return;
-    var need = pricePlayers().filter(function (x) { return !S.priceData[x.p.player_id]; }), token = S.token, i = 0;
+    var stale = S.priceStale || {};
+    var need = pricePlayers().filter(function (x) { return !S.priceData[x.p.player_id] || stale[x.p.player_id]; }), token = S.token, i = 0;
+    need.forEach(function (x) { delete stale[x.p.player_id]; });
     if (!need.length) return;
     S.priceBusy = true;
     var step = function () {
@@ -3661,17 +3687,27 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     var price = p.value ? Number(p.value) / 1e6 : calc.length ? Number(calc[calc.length - 1].player_price) / 1e6 : null;
     if (price == null || !isFinite(price)) return null;
     var tonight = 0, after = price, h = hist.slice();
-    pend.forEach(function (g) { h.push(Number(g.player_points) || 0); var d = FSL.priceStep(after, h); tonight += d; after = Math.round((after + d / 10) * 10) / 10; });
-    var now = Date.now(), upcoming = games.filter(function (g) { return Number(g.final) !== 1 && Date.parse(g.start_time) > now - 3 * 3600e3; }).sort(function (a, b) { return Date.parse(a.start_time) - Date.parse(b.start_time); });
+    var cur = null;
+    pend.forEach(function (g) {
+      var nd = FSL.priceNeed(after, h), pts = Number(g.player_points) || 0;
+      h.push(pts); var d = FSL.priceStep(after, h); tonight += d; after = Math.round((after + d / 10) * 10) / 10;
+      cur = { live: false, pts: pts, need: nd, step: d, price: after, start: g.start_time };
+    });
+    var now = Date.now();
+    var liveG = games.filter(function (g) { var t0 = Date.parse(g.start_time); return Number(g.final) !== 1 && t0 <= now && t0 > now - 5 * 3600e3; })[0];
+    if (liveG) cur = { live: true, pts: Number(liveG.player_points) || 0, need: FSL.priceNeed(after, h), start: liveG.start_time };
+    var upcoming = games.filter(function (g) { return Number(g.final) !== 1 && Date.parse(g.start_time) > now - 3 * 3600e3; }).sort(function (a, b) { return Date.parse(a.start_time) - Date.parse(b.start_time); });
     var unlocked = S.rounds.filter(function (r) { return !isLocked(r); })[0], wk = unlocked ? Number(unlocked.game_round_number) : null;
     var weekGames = upcoming.filter(function (g) { return gameRoundNo(g) === wk; });
-    return { price: price, hist: h, pend: pend, tonight: tonight, after: after, form: FSL.priceForm(h), need: FSL.priceNeed(after, h), zero: FSL.priceZeroPath(after, h, 5, 2), next: upcoming[0] || null, week: weekGames.length, wk: wk };
+    return { price: price, hist: h, pend: pend, tonight: tonight, after: after, form: FSL.priceForm(h), need: FSL.priceNeed(after, h), outlook: FSL.priceOutlook(after, h, 10), cur: cur, next: upcoming[0] || null, week: weekGames.length, wk: wk };
   }
-  // "Med bara istid (2 p) i kommande matcher": priset efter varje match (pilen visar riktningen mot föregående).
-  function zeroLine(s, f1, pre, post) {
-    if (!s || !s.zero || !s.zero.length) return '';
-    var prev = s.after, parts = s.zero.map(function (v) { var c = v > prev ? 'pos' : v < prev ? 'neg' : ''; prev = v; return '<span class="' + c + '">' + f1(v) + '</span>'; });
-    return pre + 'Med bara istid (2 p) i kommande matcher: ' + f1(s.after) + ' → ' + parts.join(' → ') + post;
+  // Prognos för nästa match: andelen av spelarens senaste matcher som hade gett upp, oförändrat eller ned.
+  function outlookLine(s, pre, post) {
+    var o = s && s.outlook; if (!o) return '';
+    var pc = function (v) { return Math.round(v * 100) + ' %'; };
+    var best = o.up >= o.same && o.up >= o.down ? '<b class="pos">troligen upp</b>' : o.down > o.same ? '<b class="neg">troligen ned</b>' : '<b>troligen oförändrat</b>';
+    return pre + 'Prognos nästa match: ' + best + ' <span class="small muted">(▲ ' + pc(o.up) + ' · = ' + pc(o.same) + ' · ▼ ' + pc(o.down) +
+      ', om spelaren gör som i någon av sina senaste ' + o.n + ' matcher; snitt ' + pnF(o.avg, 1) + ' p)</span>' + post;
   }
   // Rutan "Pris" i spelarkortet: samma beräkning som fliken Pris. Saknas historiken hämtas den (1 anrop) och kortet ritas om.
   function priceCard(p) {
@@ -3696,9 +3732,9 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     var html = '<p style="margin:0 0 6px"><b>' + f1(s.price) + ' mkr</b>' + (s.form != null ? ' · form <b>' + pnF(s.form, 2) + '</b>' : '') + ' <span class="small muted">(senaste 3 med istid: ' + (last3.length ? last3.map(pp).join(' · ') : '–') + ')</span></p>';
     if (s.pend.length) html += '<p style="margin:0 0 6px">I natt: ' + sign(s.tonight) + (s.after !== s.price ? ' → <b>' + f1(s.after) + ' mkr</b>' : '') + ' <span class="small muted">(' + s.pend.map(function (g) { return pp(Number(g.player_points) || 0); }).join(', ') + ' idag)</span></p>';
     html += s.need ? '<p style="margin:0">Nästa match: <span class="pos">▲ minst ' + pp(s.need.up) + '</span> · = minst ' + pp(s.need.keep) + ' · <span class="neg">▼ ' + pp(s.need.keep - 1) + ' eller mindre</span>' +
-        (s.week > 1 ? ' <span class="small muted">(' + s.week + ' matcher i omg ' + esc(s.wk) + ': kravet gäller nästa, sedan räknas det om)</span>' : '') + '</p>'
+        '</p>'
       : '<p class="small muted" style="margin:0">Ingen prisändring möjlig än: ' + s.hist.length + ' matcher med istid, 3 krävs.</p>';
-    return box(html + zeroLine(s, f1, '<p style="margin:6px 0 0">', '</p>'));
+    return box(html + outlookLine(s, '<p style="margin:6px 0 0">', '</p>'));
   }
   function renderPrice() {
     var el = $('#tab-price'); if (!el) return;
@@ -3708,6 +3744,14 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     var rowsData = list.map(function (x) { return { x: x, s: priceState(x.p) }; });
     var sign = function (d) { return d > 0 ? '<b class="pos">▲ +' + (d / 10).toFixed(1).replace('.', ',') + '</b>' : d < 0 ? '<b class="neg">▼ −' + (-d / 10).toFixed(1).replace('.', ',') + '</b>' : '<span class="muted">= oförändrat</span>'; };
     var mk = function (v) { return pnF(v, 1); }, pp = function (v) { return (v < 0 ? '−' + (-v) : v) + ' p'; };
+    var curCell = function (s) {
+      var c = s && s.cur; if (!c) return '<span class="muted">–</span>';
+      if (!c.need) return pp(c.pts) + '<div class="small muted">' + (c.live ? 'pågår' : 'klar') + ' · ingen prisändring möjlig än</div>';
+      var pct = FSL.pricePct(c.pts, c.need), dir = c.pts >= c.need.up ? 'pos' : c.pts < c.need.keep ? 'neg' : '';
+      var arrow = dir === 'pos' ? '▲' : dir === 'neg' ? '▼' : '=';
+      return '<b class="' + dir + '">' + arrow + ' ' + (pct < 0 ? '−' + (-pct) : pct) + ' %</b> <span class="small">' + pp(c.pts) + '</span>' +
+        '<div class="small muted">' + (c.live ? 'pågår – kan ändras' : 'klar → ' + mk(c.price) + ' mkr i natt') + ' · ▲ från ' + pp(c.need.up) + ', ▼ under ' + pp(c.need.keep) + '</div>';
+    };
     rowsData.sort(function (a, b) { return (b.x.mine - a.x.mine) || ((a.x.p.group === 'BENCH') - (b.x.p.group === 'BENCH')) || String(a.x.p.name).localeCompare(String(b.x.p.name), 'sv'); });
     var body = rowsData.map(function (r) {
       var p = r.x.p, s = r.s, last3 = s ? s.hist.slice(-3).reverse() : [];
@@ -3719,17 +3763,26 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
         '<div class="small muted">' + esc(p.club_id || '') + ' · ' + esc(p.position || '') + '</div></td>' +
         '<td class="n">' + (s ? mk(s.price) : '–') + (s && s.pend.length && s.after !== s.price ? '<div class="small muted">→ ' + mk(s.after) + '</div>' : '') + '</td>' +
         '<td class="n">' + (last3.length ? last3.join(' · ') : '–') + '</td><td class="n">' + (s && s.form != null ? pnF(s.form, 2) : '–') + '</td>' +
-        '<td>' + tonight + '</td><td>' + need + (s ? zeroLine(s, mk, '<div class="small">', '</div>') : '') + (s && s.week ? '<div class="small muted">' + s.week + ' match' + (s.week > 1 ? 'er' : '') + ' i omg ' + esc(s.wk) + (s.week > 1 ? ' – kravet gäller nästa, sedan räknas det om' : '') + '</div>' : '') + '</td></tr>';
+        '<td>' + curCell(s) + '</td><td>' + tonight + '</td><td>' + need + (s ? outlookLine(s, '<div class="small">', '</div>') : '') + '</td></tr>';
     }).join('');
     var seg = function (v, l) { return '<button type="button" data-pricescope="' + v + '" aria-pressed="' + (S.priceScope === v) + '">' + l + '</button>'; };
     el.innerHTML = '<div class="card"><h2>Pris – i natt och nästa match</h2>' +
       '<div class="pn-ctrl"><span class="pn-seg">' + seg('mine', 'Mina spelare') + seg('league', 'Alla i ligan') + '</span>' + (loading ? '<span class="small muted"><span class="spin sm"></span> Hämtar prishistorik (1 anrop per spelare)…</span>' : '') + '</div>' +
       '<div class="scroll"><table class="pn-t"><thead><tr><th>Spelare</th><th class="n" title="Pris nu i mkr (→ efter i natt)">Pris</th><th class="n" title="Poäng i de tre senaste matcherna med istid, nyast först">Senaste 3</th><th class="n" title="(2 × senaste + de två före) / 4">Form</th>' +
+      '<th title="Pågående eller nyss spelad match som inte räknats än: riktning och hur långt poängen räcker (100 % = gränsen för upp nådd, −100 % eller lägre = under gränsen för att hålla priset)">Senaste match</th>' +
       '<th title="Prisändring i natt för matcher som spelats men inte räknats än">I natt</th><th title="Poäng i nästa match med istid för att stiga, hålla priset eller sjunka">Nästa match</th></tr></thead><tbody>' + body + '</tbody></table></div>' +
       '<p class="small muted" style="margin:8px 0 0"><b>Så räknar Fantasy SHL</b> (återskapat ur säsongens alla prisändringar, 99,9 % rätt): <b>Form</b> = (2 × senaste matchen + de två matcherna före) / 4, bara matcher med istid. ' +
       'Natten efter matchen stiger priset 0,1 mkr om formen är <b>högre än pris − 3</b> och sjunker 0,1 mkr om den är <b>lägre än pris − 5</b>. Ingen ändring de två första spelade matcherna eller utan istid. ' +
-      'Poängen är spelarens egna (utan kapten och kort). Kravet för nästa match utgår från priset efter i natt. <b>Med bara istid (2 p) i kommande matcher</b> visar priset efter varje match om spelaren bara får istidspoängen (2 p) och inget mer: en stormatch finns kvar i formen i tre matcher (dubbelt första kvällen, sedan enkelt två gånger) och kan därför ge högst +0,3 mkr. Sedan sjunker priset om spelaren bara får istid, men bara ned till 7,0 mkr: där räcker 2 p per match för att hålla priset (och under 5,0 mkr stiger det mot 5,0).</p></div>';
+      'Poängen är spelarens egna (utan kapten och kort). Kravet för nästa match utgår från priset efter i natt. <b>Prognos nästa match</b>: för var och en av spelarens senaste 10 matcher med istid räknas vad just den poängen hade gett nästa natt; andelarna visar hur ofta priset hade stigit, stått still eller sjunkit. ' +
+      'Bra att veta: en stormatch finns kvar i formen i tre matcher (dubbelt första kvällen, sedan enkelt två gånger) och kan därför ge högst +0,3 mkr. En spelare som bara får istid (2 p) sjunker ned till 7,0 mkr och står sedan still; under 5,0 mkr stiger priset mot 5,0.</p></div>';
     loadPrices();
+    var liveIds = rowsData.filter(function (r) { return r.s && r.s.cur && r.s.cur.live; }).map(function (r) { return r.x.p.player_id; });
+    clearTimeout(S.priceLiveT);
+    if (liveIds.length) S.priceLiveT = setTimeout(function () {
+      if (S.tab !== 'price' || document.hidden) return;
+      S.priceStale = S.priceStale || {}; liveIds.forEach(function (id) { S.priceStale[id] = true; });
+      loadPrices();
+    }, 180000);
   }
 
   /* ---------- Händelser (fullversionen): My Feed för ligan ---------- */
@@ -3865,7 +3918,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
   } catch (e) { S.planN = 3; S.planPer = 's'; S.schMode = 'n'; }
   S.planPos = 'F'; S.planFwd = 'all'; S.planMax = 0; S.planNotMine = true; S.planSort = { key: 'att', dir: -1 }; S.buySort = { key: 'exp', dir: -1 };
   function loadPlan(force) {
-    if (!FEATURES.planner) return;
+    if (!FEATURES.planner && !FEATURES.difficulty) return;
     var P = S.plan || (S.plan = { state: 'idle' });
     if (P.state === 'loading' || (!force && P.at && Date.now() - P.at < 30 * 60000)) return;
     var base = planUrlOk(PLAN.base) ? PLAN.base.replace(/\/?$/, '/') : '';
