@@ -721,7 +721,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
 <aside class="ad-slot" data-slot="footer" aria-label="Annons" hidden></aside>
 <section id="selftest" class="card hidden"></section>
 
-<p class="foot">Fantasy Rinken v2.2.17 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
+<p class="foot">Fantasy Rinken v2.2.18 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
 </main>
 
 <dialog id="shareDlg" class="sharedlg">
@@ -2581,6 +2581,8 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       S.current = S.rounds.filter(function (x) { return !isLocked(x); })[0] || S.rounds[S.rounds.length - 1] || null;
       ok = true;
       if (!S.demo) setUc(S.uc); // koden fungerade: kom ihåg den på den här datorn
+      if (opts.ownCode && !S.demo) setOwn(S.uc); // eget lag-ID: ditt lag väljs direkt, även när ligan väljs först (ingen namnsökning)
+      S.pickOwn = !!opts.ownCode;
       if (FIXED && !S.demo) { // låst liga: namnet är känt, inget extra anrop
         S.leagues = [FIXED]; S.league = FIXED.id; S.leagueName = FIXED.name;
         setLeagueName(S.league, S.leagueName); if (FEATURES.share) $('#shareBtn').classList.remove('hidden');
@@ -4691,7 +4693,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       return;
     }
     var p = ev.target.closest('[data-pid]'); if (p) { showOwners(p.getAttribute('data-pid')); return; }
-    var pk = ev.target.closest('[data-pickleague]'); if (pk) { var lid = pk.getAttribute('data-pickleague'); setHome(lid); $('#league').value = lid; S.myUc = null; S.rivalUc = null; S.sort = 'rank'; start({}); return; }
+    var pk = ev.target.closest('[data-pickleague]'); if (pk) { var lid = pk.getAttribute('data-pickleague'); setHome(lid); $('#league').value = lid; S.myUc = null; S.rivalUc = null; S.sort = 'rank'; start({ ownCode: !!S.pickOwn }); return; }
     var sx = ev.target.closest('[data-szexpand]'); if (sx) { var sk = sx.getAttribute('data-szexpand'); S.szExpanded = S.szExpanded || {}; S.szExpanded[sk] = !S.szExpanded[sk]; renderSeason(); if (S.szExpanded[sk]) freshen(sk); return; }
     var x = ev.target.closest('[data-expand]'); if (x) { var k = x.getAttribute('data-expand'); S.expanded[k] = !S.expanded[k]; renderLeague(); if (S.expanded[k]) freshen(k); return; }
     var r = ev.target.closest('[data-rival]'); if (r) { S.rivalUc = r.getAttribute('data-rival'); selectTab('rival'); renderRival(); }
