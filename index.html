@@ -725,7 +725,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
 <aside class="ad-slot" data-slot="footer" aria-label="Annons" hidden></aside>
 <section id="selftest" class="card hidden"></section>
 
-<p class="foot">Fantasy Rinken v2.2.23 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
+<p class="foot">Fantasy Rinken v2.2.24 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
 </main>
 
 <dialog id="shareDlg" class="sharedlg">
@@ -2975,9 +2975,11 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
   // Låsta omgångar sparas för gott (korten kan inte ändras efter deadline). Nästa omgång hämtas färskt (1 anrop per lag).
   function loadSeason() {
     if (!S.teams.length) return;
-    if (S.seasonBusy && S.seasonToken === S.token) return;
-    var token = S.token; S.seasonToken = token;
-    var token0 = token, next = S.rounds.filter(function (r) { return !isLocked(r); })[0] || null;
+    // Säsongen beror inte på visad omgång: hämtningen avbryts bara om ligan byts (inte av live-uppdateringen varje minut).
+    if (S.seasonBusy && S.seasonLeague === S.league) return;
+    var lg = S.league, run = (S.seasonRun || 0) + 1; S.seasonRun = run; S.seasonLeague = lg;
+    var alive = function () { return S.league === lg && S.seasonRun === run; };
+    var next = S.rounds.filter(function (r) { return !isLocked(r); })[0] || null;
     // Låsta omgångar vars första match har startat (kring deadline är fantasy.shl.se ofta överbelastat).
     var locked = S.rounds.filter(function (r) { return isLocked(r) && (Number(r.points_processed) === 1 || roundStarted(r.game_round_number)); }).map(function (r) { return r.game_round_number; });
     var lockedKey = locked.join(','), nextNo = next ? Number(next.game_round_number) : null;
@@ -2993,12 +2995,12 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     var i = 0;
     S.seasonBusy = true;
     (function step() {
-      if (token !== S.token) { if (S.seasonToken === token) S.seasonBusy = false; return; }
+      if (!alive()) { if (S.seasonRun === run) S.seasonBusy = false; return; }
       if (i >= order.length) { S.seasonBusy = false; S.season.at = Date.now(); lsSet('fr-season:' + S.league, S.season); if (S.tab === 'season') renderSeason(); return; }
       var uc = order[i++], hist = [], paid = [], k = 0;
       var had = S.season.teams[uc]; if (had && had.pv === 2 && (had.paid || []).every(function (x) { return x.paid != null; }) && Date.now() - (had.at || 0) < 10 * 60000) return step(); // nyss hämtat
       (function histStep() {
-        if (token !== S.token) { if (S.seasonToken === token) S.seasonBusy = false; return; }
+        if (!alive()) { if (S.seasonRun === run) S.seasonBusy = false; return; }
         if (k < locked.length) {
           var n = locked[k++];
           var prio = S.tab === 'season' ? PRIO_TAB : PRIO_BG;
@@ -3018,6 +3020,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
           var ok = hist.every(function (h) { return h.list; });
           S.season.teams[uc] = { ok: ok, pv: 2, paid: paid, cards: FSL.seasonCards(hist, rc && rc.status === 200 ? resultOf(rc) : null, S.season.next), curOk: !S.season.next || !FEATURES.seasonNext || (rc && rc.status === 200) };
           S.season.teams[uc].at = Date.now();
+          lsSet('fr-season:' + S.league, S.season); // sparas efter varje lag: en omladdning börjar inte om från början
           if (S.tab === 'season') renderSeason();
           return step();
         });
@@ -3154,7 +3157,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     if (!S.teams.length) { el.innerHTML = ''; return; }
     var sea = S.season || { teams: {} }, nx = sea.next;
     var running = S.rounds.filter(function (r) { return isLocked(r) && Number(r.points_processed) !== 1; }).map(function (r) { return Number(r.game_round_number); });
-    var done = Object.keys(sea.teams).length, active = {}, nActive = 0;
+    var done = Object.keys(sea.teams).filter(function (uc) { return sea.teams[uc].pv === 2; }).length, active = {}, nActive = 0;
     var order = S.teams.slice().sort(function (a, b) { return (a.rank || 999) - (b.rank || 999); });
     var minusBy = {}; FSL.seasonMinus(order.map(function (t) { var d = sea.teams[t.user_code]; return { name: t.team_name, uc: t.user_code, paid: (d && d.paid) || [] }; })).forEach(function (m) { minusBy[m.uc] = m; });
     var rows = order.map(function (t) {
@@ -3181,7 +3184,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       }
       var exp = open ? '<tr class="sz-exprow"><td colspan="6"><div class="small muted" style="margin:6px 0 2px">Laget i omgång ' + esc(S.roundNo) + '</div>' + teamExpand(uc) + '</td></tr>' : '';
       return '<tr' + (uc === S.myUc ? ' class="me"' : '') + '><td class="n">' + esc(t.rank || '') + '</td><td>' + name + '</td>' +
-        '<td class="n">' + (m && m.known ? (m.total ? '<span class="neg">−' + m.total + '</span>' : '0') + (m.known < m.all ? '<span class="muted" title="' + (m.all - m.known) + ' omgångar gick inte att läsa än – hämtas igen">*</span>' : '') : '<span class="muted">–</span>') + '</td><td class="n">' + (left || '–') + '</td><td><div class="sz-mini">' + chips + '</div></td><td class="n">' + (val ? mkr(val) : '<span class="muted">–</span>') + '</td></tr>' + exp;
+        '<td class="n">' + (!d || d.pv !== 2 ? '<span class="spin sm" title="Hämtas"></span>' : m && m.known ? (m.total ? '<span class="neg">−' + m.total + '</span>' : '0') + (m.known < m.all ? '<span class="muted" title="' + (m.all - m.known) + ' omgångar gick inte att läsa än – hämtas igen">*</span>' : '') : '<span class="muted">–</span>') + '</td><td class="n">' + (left || '–') + '</td><td><div class="sz-mini">' + chips + '</div></td><td class="n">' + (val ? mkr(val) : '<span class="muted">–</span>') + '</td></tr>' + exp;
     }).join('');
     if (!S.seasonBusy && done < S.teams.length) setTimeout(loadSeason, 0); // avbruten hämtning (t.ex. bytt omgång): fortsätt
     var lastL = (S.rounds.filter(isLocked).slice(-1)[0] || {}).game_round_number, inLast = {}, nLast = 0;
@@ -3193,7 +3196,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     var legend = Object.keys(CARD_SHORT).map(function (k) { return CARD_SHORT[k] + ' = ' + FSL.CARDS[k]; }).join(' · ');
     el.innerHTML = highlightsHtml() + '<div class="card"><h2>Säsongstabell</h2><p class="small muted">' +
       (FEATURES.seasonNext ? '<span class="sz sz-next">★ aktiverat inför nästa omgång</span> ' : '') + '<span class="sz sz-now">aktivt nu</span> <span class="sz sz-used">förbrukat</span> <span class="sz sz-left">kvar</span> · siffran = omgången</p>' +
-      summary + (done < S.teams.length ? '<p class="small muted"><span class="spin sm"></span> Hämtar säsongen: ' + done + ' av ' + S.teams.length + ' lag…</p>' : '') +
+      summary + (done < S.teams.length ? '<p class="small muted"><span class="spin sm"></span> Hämtar säsongen: ' + done + ' av ' + S.teams.length + ' lag… (ett anrop i sekunden, fortsätter i bakgrunden)</p>' : '') +
       '<div class="scroll"><table class="sz-t"><thead><tr><th class="n">#</th><th>Lag</th><th class="n" title="Bytesavdrag under säsongen (poäng)">Minus</th><th class="n" title="Coachkort kvar">Kort</th><th>Coachkort</th><th class="n" title="Spelarnas sammanlagda pris i omgång ' + esc(S.roundNo) + ', utan kassan">Truppvärde</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
       '<p class="small muted">' + legend + '. Tryck på ett lagnamn för hela laget. Korten läses ur varje låst omgång. ' + (FEATURES.seasonNext ? 'Aktiverade kort inför nästa omgång läses från fantasy.shl.se just nu.' : 'Kort som aktiverats inför nästa omgång visas först efter deadline.') + '</p></div>' +
       minusHtml(order, sea);
