@@ -2,7 +2,7 @@
    Sidan visas direkt från den sparade kopian och uppdateras i bakgrunden (ny version syns vid nästa besök).
    Bilder (img/, ikoner) har innehållet i filnamnet och hämtas bara en gång.
    Data (Statnet-filen och Fantasy SHL) hämtas alltid färskt och cachas aldrig här. */
-var VERSION = 'fr-2.2.28';
+var VERSION = 'fr-2.2.29';
 var IMG = 'fr-img'; // bilder sparas mellan versioner (namnet ändras när bilden ändras)
 var SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-180.png'];
 
