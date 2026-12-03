@@ -198,6 +198,8 @@ details.setup .inner{margin-top:10px}
 .pt{background:var(--acc);color:var(--acc-fg);font-weight:800;font-size:.8rem;width:100%;border-radius:0 0 5px 5px;text-align:center;padding:1px 0}
 .pc.zero .pt{background:#b9c6d6;color:#2a3440}
 .pc.neg .pt{background:var(--bad);color:#fff}
+.pc.dnp{opacity:.5;filter:grayscale(1)}.pc.dnp .pt{background:#8e98a6;color:#1b222c;font-size:.68rem;font-weight:600}
+tr.dnp td{opacity:.5}
 .bdg{position:absolute;top:-2px;min-width:18px;height:18px;border-radius:9px;font-size:.62rem;font-weight:800;display:grid;place-items:center;padding:0 4px;z-index:2;box-shadow:0 1px 2px #0005}
 .bdg.l{left:12px}.bdg.r{right:10px}
 .bdg.age{top:30px;left:12px;min-width:0;height:14px;border-radius:7px;font-size:.52rem;padding:0 4px;letter-spacing:.03em}
@@ -728,7 +730,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
 <aside class="ad-slot" data-slot="footer" aria-label="Annons" hidden></aside>
 <section id="selftest" class="card hidden"></section>
 
-<p class="foot">Fantasy Rinken v2.2.29 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
+<p class="foot">Fantasy Rinken v2.2.30 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
 </main>
 
 <dialog id="shareDlg" class="sharedlg">
@@ -2556,9 +2558,10 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     var badgeR = !bench && p.eff === 2 && p.role !== 'C' ? '<span class="bdg r x2" title="Dubbla poäng (coachkort)">×2</span>'
                : !bench && p.eff === 0 ? '<span class="bdg r x0" title="Räknas inte (coachkort)">×0</span>' : '';
     var tier = FSL.priceTier(p.value);
-    var klass = 'pc' + (!bench && (p.eff === 0 || pts === 0) ? ' zero' : '') + (pts < 0 ? ' neg' : '') + (tier ? ' t-' + tier : '');
-    return '<button class="' + klass + '" data-pid="' + esc(p.player_id) + '" title="' + esc(p.name + ' · ' + (p.club_id || '') + ' · ' + (p.position || '') + (tier ? ' · ' + TIER_LABEL[tier] + ' (' + mkr(p.value) + ')' : '')) + '">' +
-      badgeL + badgeR + ageBadge(p, 'bdg age') + shirt(p) + '<span class="nm">' + esc(surname(p)) + '</span><span class="pt">' + esc(isFinite(pts) ? pts : '–') + '</span></button>';
+    var rr = roundRange(), dnp = noIceIn(p, rr.from, rr.to); // ingen istid i omgången fast klubben spelat
+    var klass = 'pc' + (dnp ? ' dnp' : '') + (!bench && (p.eff === 0 || pts === 0) ? ' zero' : '') + (pts < 0 ? ' neg' : '') + (tier ? ' t-' + tier : '');
+    return '<button class="' + klass + '" data-pid="' + esc(p.player_id) + '" title="' + esc(p.name + ' · ' + (p.club_id || '') + ' · ' + (p.position || '') + (tier ? ' · ' + TIER_LABEL[tier] + ' (' + mkr(p.value) + ')' : '') + (dnp ? ' · ingen istid i omgången' : '')) + '">' +
+      badgeL + badgeR + ageBadge(p, 'bdg age') + shirt(p) + '<span class="nm">' + esc(surname(p)) + '</span><span class="pt">' + (dnp ? 'spelade ej' : esc(isFinite(pts) ? pts : '–')) + '</span></button>';
   }
   function rink(e) {
     var by = function (g, slots) { return slots.map(function (s) { return e.players.filter(function (p) { return p.group === g && p.slot === s; })[0]; }).filter(Boolean); };
@@ -2585,7 +2588,8 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       if (!ps.length) return;
       rows += '<tr class="grp"><td colspan="7">' + GROUP_LABEL[g] + '</td></tr>';
       ps.forEach(function (p) {
-        rows += '<tr class="' + (g === 'BENCH' ? 'bench' : '') + '"><td>' + esc(g === 'GK' ? 'GK' : p.slot) + '</td><td>' + tierDot(p) + plBtn(p) + (FSL.ageTag(p.age) ? ' ' + ageBadge(p) : '') +
+        var dnpL = noIceIn(p, roundRange().from, roundRange().to);
+        rows += '<tr class="' + (g === 'BENCH' ? 'bench' : '') + (dnpL ? ' dnp' : '') + '"' + (dnpL ? ' title="Ingen istid i omgången"' : '') + '><td>' + esc(g === 'GK' ? 'GK' : p.slot) + '</td><td>' + tierDot(p) + plBtn(p) + (FSL.ageTag(p.age) ? ' ' + ageBadge(p) : '') +
           (p.role === 'C' ? ' <span class="chip">C</span>' : p.role === 'VC' ? ' <span class="chip">A</span>' : '') + '</td><td>' + esc(p.club_id) +
           '</td><td class="n">' + (p.age == null ? '' : p.age) + '</td><td class="n">' + intPts(p.base != null ? p.base : weekPts(p)) + '</td><td class="n">' + (g === 'BENCH' ? '–' : '×' + p.eff) +
           '</td><td class="n"><b>' + (g === 'BENCH' ? '–' : intPts(p.points)) + '</b></td></tr>'; // Spelarpoäng = egna poäng, Poäng = räknat till laget
@@ -3061,6 +3065,13 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     });
     return n;
   }
+  // Utan istid i perioden fast klubben spelat (färdiga matcher). Hittas spelaren inte alls i Statnet (annat namn) krävs att Fantasy SHL gav 0 p,
+  // annars räknas han inte (hellre missa någon än peka ut fel).
+  function noIceIn(p, from, to) {
+    if (!S.snIdx || !clubGames(p.club_id, from, to)) return false;
+    var n = iceGames(p, from, to); if (n == null || n > 0) return false;
+    return FSL.snLookup(S.snIdx, p.name, p.club_id, '', '').length > 0 || (p.base != null && Number(p.base) === 0);
+  }
   // Veckans byten i ljuset: lönade minusbyten, utbytta skadade/petade spelare, och lag som stått still med spelare utan istid.
   function weekFun() {
     var cur = roundRange(), pr = roundObj(S.roundNo - 1) || {}, prev = { from: pr.start_date || '', to: pr.end_date || '' };
@@ -3070,13 +3081,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       if (!e || e.status !== 'ok' || !pe) return;
       var d = FSL.transfersDiff(pe.status === 'ok' ? pe.players : [], e.players);
       if (d.newCoach) return;
-      // Utan istid i perioden fast klubben spelat. Hittas spelaren inte alls i Statnet (annat namn) krävs att Fantasy SHL gav 0 p,
-      // annars räknas han inte (hellre missa någon än peka ut fel lag).
-      var noIce = function (p, r) {
-        if (!clubGames(p.club_id, r.from, r.to)) return false;
-        var n = iceGames(p, r.from, r.to); if (n == null || n > 0) return false;
-        return FSL.snLookup(S.snIdx, p.name, p.club_id, '', '').length > 0 || (p.base != null && Number(p.base) === 0);
-      };
+      var noIce = function (p, r) { return noIceIn(p, r.from, r.to); };
       if (d.in.length) {
         var gone = d.out.filter(function (p) { return noIce(p, prev); }); // spelade inte förra omgången fast klubben spelade
         if (gone.length) out.injured.push({ name: t.team_name, n: gone.length, who: gone.map(function (p) { return p.name; }) });
