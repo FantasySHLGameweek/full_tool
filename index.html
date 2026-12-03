@@ -725,7 +725,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
 <aside class="ad-slot" data-slot="footer" aria-label="Annons" hidden></aside>
 <section id="selftest" class="card hidden"></section>
 
-<p class="foot">Fantasy Rinken v2.2.22 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
+<p class="foot">Fantasy Rinken v2.2.23 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
 </main>
 
 <dialog id="shareDlg" class="sharedlg">
@@ -1175,7 +1175,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       var k = (r.paid || []).filter(function (x) { return x && x.paid != null && isFinite(x.paid); });
       return { name: r.name, uc: r.uc, total: k.reduce(function (a, x) { return a + Math.abs(Number(x.paid)); }, 0),
         rounds: k.filter(function (x) { return Math.abs(Number(x.paid)) > 0; }).length,
-        used: k.reduce(function (a, x) { return a + (Number(x.used) || 0); }, 0), known: k.length };
+        used: k.reduce(function (a, x) { return a + (x.free ? 0 : Number(x.used) || 0); }, 0), known: k.length, all: (r.paid || []).length }; // Fria byten-omgången räknas inte i antalet byten
     }).sort(function (a, b) { return b.total - a.total || String(a.name).localeCompare(String(b.name), 'sv'); });
   }
 
@@ -1656,8 +1656,8 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     var wo = worstOwned([{ name: 'X', players: [{ name: 'p1', base: -3 }, { name: 'p2', base: 5 }] }, { name: 'Y', players: [{ name: 'p1', base: -3 }, { name: 'p3', base: -1 }] }]);
     t('veckans sänke: spelare och alla lag som äger honom', [wo.value, wo.players, wo.teams], [-3, ['p1'], ['X', 'Y']]);
     t('veckans sänke: inga minuspoäng = ingen', worstOwned([{ name: 'X', players: [{ name: 'p', base: 0 }] }]), null);
-    var sm = seasonMinus([{ name: 'B', uc: 'b', paid: [{ round: 1, paid: null }] }, { name: 'A', uc: 'a', paid: [{ round: 1, paid: 10, used: 2 }, { round: 2, paid: 0, used: 1 }, { round: 3, paid: -20, used: 3 }] }]);
-    t('minusbyten: summa, omgångar, byten, ordning', [sm[0].name, sm[0].total, sm[0].rounds, sm[0].used, sm[0].known, sm[1].known], ['A', 30, 2, 6, 3, 0]);
+    var sm = seasonMinus([{ name: 'B', uc: 'b', paid: [{ round: 1, paid: null }] }, { name: 'A', uc: 'a', paid: [{ round: 1, paid: 10, used: 2 }, { round: 2, paid: 0, used: 1 }, { round: 3, paid: -20, used: 3 }, { round: 4, paid: 0, used: 90, free: true }] }]);
+    t('minusbyten: summa, omgångar, byten, ordning', [sm[0].name, sm[0].total, sm[0].rounds, sm[0].used, sm[0].known, sm[1].known], ['A', 30, 2, 6, 4, 0]);
     // Prisregeln: verkligt fall (FHC-spelare, säsongens början): 8,0 → 8,0 → 7,9 → 7,8 → 7,9
     t('pris: ingen ändring före 3:e spelade matchen', [priceStep(8.0, [4]), priceStep(8.0, [4, 0])], [0, 0]);
     t('pris: verklig följd 8,0 → 8,0 → 7,9 → 7,8 → 7,9', [priceStep(8.0, [4, 0, 4]), priceStep(8.0, [4, 0, 4, 2]), priceStep(7.9, [4, 0, 4, 2, 2]), priceStep(7.8, [4, 0, 4, 2, 2, 9])], [0, -1, -1, 1]);
@@ -2767,6 +2767,13 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
   // Byten i omgången enligt Fantasy SHL (transfers_used, paid_transfer_points). Låst efter deadline: hämtas en gång och sparas.
   var GR_PATH = '/fantasy-points/game-round';
   function slimGr(out) { var r = resultOf(out) || {}; return { status: out.status, body: { result: { transfers_used: r.transfers_used, paid_transfer_points: r.paid_transfer_points } } }; }
+  // Avdraget räknas av Fantasy SHL när omgången räknas färdigt: sparas för gott först då (d: 1), annars hämtas det om.
+  function grRound(n, uc, prio) {
+    var params = rParams(n, uc), fin = cacheFinal(GR_PATH, params);
+    if (fin) return Promise.resolve(fin);
+    var done = Number((roundObj(n) || {}).points_processed) === 1;
+    return apiGet(GR_PATH, params, { fresh: true, store: true, done: done, slim: slimGr, prio: prio });
+  }
   function attachTr(e, n) {
     if (!e || e.status !== 'ok') return e;
     var gr = cacheGet(GR_PATH, rParams(n, e.uc)), r = gr && gr.status === 200 ? resultOf(gr) : null;
@@ -2915,11 +2922,11 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       var needTr = null, k2 = 0;
       function stepTr() {
         if (token !== S.token) return;
-        if (!needTr) needTr = order.filter(function (uc) { var e = S.entries[uc]; return e && e.status === 'ok' && e.paid == null; });
+        if (!needTr) needTr = order.filter(function (uc) { var e = S.entries[uc]; return e && e.status === 'ok' && (e.paid == null || !cacheFinal(GR_PATH, rParams(S.roundNo, uc))); });
         if (k2 >= needTr.length) return stepPu();
         var uc = needTr[k2++];
         setStatus('Hämtar byten ' + k2 + ' av ' + needTr.length + ' i bakgrunden…', 0.85 + 0.15 * k2 / needTr.length);
-        return apiGet(GR_PATH, rParams(S.roundNo, uc), { persist: true, slim: slimGr }).then(function () {
+        return grRound(S.roundNo, uc).then(function () {
           if (token !== S.token) return;
           attachTr(S.entries[uc], S.roundNo); scheduleRender();
           return stepTr();
@@ -2989,25 +2996,27 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       if (token !== S.token) { if (S.seasonToken === token) S.seasonBusy = false; return; }
       if (i >= order.length) { S.seasonBusy = false; S.season.at = Date.now(); lsSet('fr-season:' + S.league, S.season); if (S.tab === 'season') renderSeason(); return; }
       var uc = order[i++], hist = [], paid = [], k = 0;
-      var had = S.season.teams[uc]; if (had && had.paid && Date.now() - (had.at || 0) < 10 * 60000) return step(); // nyss hämtat
+      var had = S.season.teams[uc]; if (had && had.pv === 2 && (had.paid || []).every(function (x) { return x.paid != null; }) && Date.now() - (had.at || 0) < 10 * 60000) return step(); // nyss hämtat
       (function histStep() {
         if (token !== S.token) { if (S.seasonToken === token) S.seasonBusy = false; return; }
         if (k < locked.length) {
           var n = locked[k++];
           var prio = S.tab === 'season' ? PRIO_TAB : PRIO_BG;
+          var free = false;
           return apiGet(PU_PATH, rParams(n, uc), { persist: true, prio: prio }).then(function (rp) {
-            hist.push({ round: n, list: rp && rp.status === 200 ? resultOf(rp) : null });
-            return apiGet(GR_PATH, rParams(n, uc), { persist: true, slim: slimGr, prio: prio }); // bytesavdraget (samma anrop som fliken Byten)
+            var list = rp && rp.status === 200 ? resultOf(rp) : null, ac = FSL.activeCard(list);
+            hist.push({ round: n, list: list }); free = !!(ac && ac.code === 'FREE_EXCHANGE');
+            return grRound(n, uc, prio); // bytesavdraget (samma anrop som fliken Byten)
           }).then(function (rg) {
             var r = rg && rg.status === 200 ? resultOf(rg) : null, v = r && r.paid_transfer_points != null ? Number(r.paid_transfer_points) : NaN;
-            paid.push({ round: n, paid: isFinite(v) ? Math.abs(Math.round(v)) : null, used: r && r.transfers_used != null ? Number(r.transfers_used) || 0 : null });
+            paid.push({ round: n, free: free, paid: isFinite(v) ? Math.abs(Math.round(v)) : null, used: r && r.transfers_used != null ? Number(r.transfers_used) || 0 : null });
             return histStep();
           });
         }
         var curP = FEATURES.seasonNext && S.season.next ? apiGet(PU_PATH, rParams(S.season.next, uc), { fresh: true, prio: S.tab === 'season' ? PRIO_TAB : PRIO_BG }) : Promise.resolve(null); // före deadline: hämtas inte
         return curP.then(function (rc) {
           var ok = hist.every(function (h) { return h.list; });
-          S.season.teams[uc] = { ok: ok, paid: paid, cards: FSL.seasonCards(hist, rc && rc.status === 200 ? resultOf(rc) : null, S.season.next), curOk: !S.season.next || !FEATURES.seasonNext || (rc && rc.status === 200) };
+          S.season.teams[uc] = { ok: ok, pv: 2, paid: paid, cards: FSL.seasonCards(hist, rc && rc.status === 200 ? resultOf(rc) : null, S.season.next), curOk: !S.season.next || !FEATURES.seasonNext || (rc && rc.status === 200) };
           S.season.teams[uc].at = Date.now();
           if (S.tab === 'season') renderSeason();
           return step();
@@ -3129,16 +3138,16 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     var list = FSL.seasonMinus(order.map(function (t) { var d = sea.teams[t.user_code]; return { name: t.team_name, uc: t.user_code, paid: (d && d.paid) || [] }; }));
     var known = list.filter(function (m) { return m.known > 0; });
     if (!known.length) return '';
-    var hi = known[0].total, lo = known[known.length - 1].total;
-    var names = function (v) { return known.filter(function (m) { return m.total === v; }).map(function (m) { return '<b>' + esc(m.name) + '</b>'; }).join(', '); };
+    var full = known.filter(function (m) { return m.known >= m.all; }), hi = known[0].total, lo = full.length ? full[full.length - 1].total : -1;
+    var names = function (v, list) { return (list || known).filter(function (m) { return m.total === v; }).map(function (m) { return '<b>' + esc(m.name) + '</b>'; }).join(', '); };
     var rows = known.map(function (m) {
-      var tag = m.total === hi && hi > 0 ? ' <span class="sz sz-used">mest</span>' : m.total === lo && lo < hi ? ' <span class="sz sz-left">minst</span>' : '';
-      return '<tr' + (m.uc === S.myUc ? ' class="me"' : '') + '><td>' + esc(m.name) + tag + '</td><td class="n">' + (m.total ? '<b class="neg">−' + m.total + ' p</b>' : '0 p') + '</td><td class="n">' + m.rounds + '</td><td class="n">' + m.used + '</td></tr>';
+      var tag = m.total === hi && hi > 0 ? ' <span class="sz sz-used">mest</span>' : m.total === lo && lo < hi && m.known >= m.all ? ' <span class="sz sz-left">minst</span>' : '';
+      return '<tr' + (m.uc === S.myUc ? ' class="me"' : '') + '><td>' + esc(m.name) + tag + '</td><td class="n">' + (m.total ? '<b class="neg">−' + m.total + ' p</b>' : '0 p') + (m.known < m.all ? ' <span class="muted" title="Alla omgångar är inte lästa än">*</span>' : '') + '</td><td class="n">' + m.rounds + '</td><td class="n">' + m.used + '</td></tr>';
     }).join('');
     return '<div class="card"><h2>Minusbyten under säsongen</h2>' +
-      '<div class="sz-sum">' + (hi > 0 ? '<b>Mest minus:</b> ' + names(hi) + ' (−' + hi + ' p). ' : '') + '<b>' + (lo === 0 ? 'Aldrig ett minusbyte' : 'Minst minus') + ':</b> ' + names(lo) + (lo ? ' (−' + lo + ' p)' : '') + '.</div>' +
-      '<div class="scroll"><table class="sz-t"><thead><tr><th>Lag</th><th class="n">Avdrag</th><th class="n" title="Omgångar med bytesavdrag">Omg</th><th class="n" title="Byten totalt">Byten</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-      '<p class="small muted">Avdrag = Fantasy SHL:s egna minuspoäng för byten utöver de fria, summerat över alla låsta omgångar.' + (known.length < list.length ? ' Alla lag är inte hämtade än.' : '') + '</p></div>';
+      '<div class="sz-sum">' + (hi > 0 ? '<b>Mest minus:</b> ' + names(hi) + ' (−' + hi + ' p). ' : '') + (lo >= 0 ? '<b>' + (lo === 0 ? 'Aldrig ett minusbyte' : 'Minst minus') + ':</b> ' + names(lo, full) + (lo ? ' (−' + lo + ' p)' : '') + '.' : '') + '</div>' +
+      '<div class="scroll"><table class="sz-t"><thead><tr><th>Lag</th><th class="n">Avdrag</th><th class="n" title="Omgångar med bytesavdrag">Omg</th><th class="n" title="Byten totalt, utan omgången med Fria byten">Byten</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<p class="small muted">Avdrag = Fantasy SHL:s egna minuspoäng för byten utöver de fria, summerat över alla låsta omgångar. Byten räknas utan omgången med kortet Fria byten.' + (known.length < list.length ? ' Alla lag är inte hämtade än.' : '') + '</p></div>';
   }
   function renderSeason() {
     var el = $('#tab-season'); if (!el) return;
@@ -3171,8 +3180,8 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
         if (!d.curOk || !d.ok) chips += ' <span class="muted small" title="' + (!d.ok ? 'historiken ofullständig' : 'nästa omgång gick inte att läsa') + '">⚠</span>';
       }
       var exp = open ? '<tr class="sz-exprow"><td colspan="6"><div class="small muted" style="margin:6px 0 2px">Laget i omgång ' + esc(S.roundNo) + '</div>' + teamExpand(uc) + '</td></tr>' : '';
-      return '<tr' + (uc === S.myUc ? ' class="me"' : '') + '><td class="n">' + esc(t.rank || '') + '</td><td>' + name + '</td><td class="n">' + (val ? mkr(val) : '<span class="muted">–</span>') + '</td>' +
-        '<td class="n">' + (m && m.known ? (m.total ? '<span class="neg">−' + m.total + '</span>' : '0') : '<span class="muted">–</span>') + '</td><td class="n">' + (left || '–') + '</td><td><div class="sz-mini">' + chips + '</div></td></tr>' + exp;
+      return '<tr' + (uc === S.myUc ? ' class="me"' : '') + '><td class="n">' + esc(t.rank || '') + '</td><td>' + name + '</td>' +
+        '<td class="n">' + (m && m.known ? (m.total ? '<span class="neg">−' + m.total + '</span>' : '0') + (m.known < m.all ? '<span class="muted" title="' + (m.all - m.known) + ' omgångar gick inte att läsa än – hämtas igen">*</span>' : '') : '<span class="muted">–</span>') + '</td><td class="n">' + (left || '–') + '</td><td><div class="sz-mini">' + chips + '</div></td><td class="n">' + (val ? mkr(val) : '<span class="muted">–</span>') + '</td></tr>' + exp;
     }).join('');
     if (!S.seasonBusy && done < S.teams.length) setTimeout(loadSeason, 0); // avbruten hämtning (t.ex. bytt omgång): fortsätt
     var lastL = (S.rounds.filter(isLocked).slice(-1)[0] || {}).game_round_number, inLast = {}, nLast = 0;
@@ -3185,7 +3194,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     el.innerHTML = highlightsHtml() + '<div class="card"><h2>Säsongstabell</h2><p class="small muted">' +
       (FEATURES.seasonNext ? '<span class="sz sz-next">★ aktiverat inför nästa omgång</span> ' : '') + '<span class="sz sz-now">aktivt nu</span> <span class="sz sz-used">förbrukat</span> <span class="sz sz-left">kvar</span> · siffran = omgången</p>' +
       summary + (done < S.teams.length ? '<p class="small muted"><span class="spin sm"></span> Hämtar säsongen: ' + done + ' av ' + S.teams.length + ' lag…</p>' : '') +
-      '<div class="scroll"><table class="sz-t"><thead><tr><th class="n">#</th><th>Lag</th><th class="n" title="Spelarnas sammanlagda pris i omgång ' + esc(S.roundNo) + ', utan kassan">Truppvärde</th><th class="n" title="Bytesavdrag under säsongen (poäng)">Minus</th><th class="n" title="Coachkort kvar">Kort</th><th>Coachkort</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<div class="scroll"><table class="sz-t"><thead><tr><th class="n">#</th><th>Lag</th><th class="n" title="Bytesavdrag under säsongen (poäng)">Minus</th><th class="n" title="Coachkort kvar">Kort</th><th>Coachkort</th><th class="n" title="Spelarnas sammanlagda pris i omgång ' + esc(S.roundNo) + ', utan kassan">Truppvärde</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
       '<p class="small muted">' + legend + '. Tryck på ett lagnamn för hela laget. Korten läses ur varje låst omgång. ' + (FEATURES.seasonNext ? 'Aktiverade kort inför nästa omgång läses från fantasy.shl.se just nu.' : 'Kort som aktiverats inför nästa omgång visas först efter deadline.') + '</p></div>' +
       minusHtml(order, sea);
   }
