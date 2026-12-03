@@ -727,7 +727,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
 <aside class="ad-slot" data-slot="footer" aria-label="Annons" hidden></aside>
 <section id="selftest" class="card hidden"></section>
 
-<p class="foot">Fantasy Rinken v2.2.27 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
+<p class="foot">Fantasy Rinken v2.2.28 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
 </main>
 
 <dialog id="shareDlg" class="sharedlg">
@@ -2154,11 +2154,11 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
   var FSL = window.FSL;
   // En kompisfil har ligan förinställd (window.FSL_PRESET). Värdena kontrolleras innan de används.
   // Funktioner som kan slås av och på.
-  // schedule: fliken Spelschema. seasonNext: visa kort som aktiverats inför nästa omgång (före deadline) – på i båda utgåvorna (beslut 2026-12-03).
+  // schedule: fliken Spelschema. seasonNext: visa kort som aktiverats inför nästa omgång (före deadline) – bara i fullversionen, så att ingen avslöjar sina kort för konkurrenterna på den publika sidan.
   // Utgåva: bygg.py sätter window.FR_EDITION = 'full' i din egen version (alla funktioner). Utan den: publik (GitHub/kompisar).
   var SE_TZ = 'Europe/Stockholm'; // alla tider visas i svensk tid, oavsett besökarens dator
   var FULL = window.FR_EDITION === 'full';
-  var FEATURES = { impact: false, nameSearch: false, rival: false, share: false, schedule: true, seasonNext: true, rivals: FULL, planner: FULL, feed: FULL, guest: FULL, price: true,
+  var FEATURES = { impact: false, nameSearch: false, rival: false, share: false, schedule: true, seasonNext: FULL, rivals: FULL, planner: FULL, feed: FULL, guest: FULL, price: true,
     difficulty: FULL || !!(window.FR_PLAN && typeof window.FR_PLAN.base === 'string') }; // svårighet i Spelschema: egen modell (öppen matchstatistik)
   // Användningsstatistik (bara publika utgåvan, när bygg.json har "goatcounter"): ett GET-anrop (bild) till GoatCounter
   // med LAGNAMN och liga när någon tar fram sitt lag. Aldrig user_code, inga cookies. Högst en gång per lag och webbläsarsession.
