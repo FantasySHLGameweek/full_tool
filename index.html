@@ -331,7 +331,9 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
 .sz-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px}
 .sz-t{width:100%;border-collapse:collapse}.sz-t th,.sz-t td{padding:6px 6px;border-top:1px solid var(--line);vertical-align:top;text-align:left}.sz-t .n{text-align:right;white-space:nowrap}
 .sz-t tr.me td{background:#a9c3ec12}.sz-t .owner{color:var(--muted)}.sz-t tr.sz-exprow td{border-top:0}
-.sz-mini{display:flex;flex-wrap:wrap;gap:3px;min-width:150px}.sz-mini .sz{padding:1px 6px;font-size:.7rem;gap:2px}
+.sz-mini{display:flex;flex-wrap:wrap;gap:3px;min-width:180px}
+.sz-sort{background:none;border:0;padding:0;color:inherit;font:inherit;text-transform:inherit;letter-spacing:inherit;cursor:pointer}.sz-sort:hover,.sz-sort.on{color:var(--acc)}
+.sz-cardsel{display:inline-block;margin:4px 0 6px}.sz-cardsel select{margin-left:4px}.sz-mini .sz{padding:1px 6px;font-size:.7rem;gap:2px}
 .sz{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:2px 9px;font-size:.75rem;white-space:nowrap;border:1px solid var(--line)}
 .sz i{font-style:normal;font-size:.65rem;opacity:.8}
 .sz-left{background:#ffffff0a;color:var(--fg)}
@@ -725,7 +727,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
 <aside class="ad-slot" data-slot="footer" aria-label="Annons" hidden></aside>
 <section id="selftest" class="card hidden"></section>
 
-<p class="foot">Fantasy Rinken v2.2.24 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
+<p class="foot">Fantasy Rinken v2.2.25 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
 </main>
 
 <dialog id="shareDlg" class="sharedlg">
@@ -3160,7 +3162,27 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     var done = Object.keys(sea.teams).filter(function (uc) { return sea.teams[uc].pv === 2; }).length, active = {}, nActive = 0;
     var order = S.teams.slice().sort(function (a, b) { return (a.rank || 999) - (b.rank || 999); });
     var minusBy = {}; FSL.seasonMinus(order.map(function (t) { var d = sea.teams[t.user_code]; return { name: t.team_name, uc: t.user_code, paid: (d && d.paid) || [] }; })).forEach(function (m) { minusBy[m.uc] = m; });
-    var rows = order.map(function (t) {
+    // Sortering: # (placering), Minus, Kort (antal använda), Truppvärde, eller ett visst kort (lagen som använt det först, tidigast omgång först).
+    var srt = S.szSort || { key: 'rank', dir: 1 };
+    var cardsOf = function (uc) { var d = sea.teams[uc]; return d && d.pv === 2 ? d.cards : null; };
+    var keyOf = function (t) {
+      var uc = t.user_code, m = minusBy[uc], cs = cardsOf(uc);
+      if (srt.key === 'minus') return m && m.known && cs ? m.total : null;
+      if (srt.key === 'cards') return cs ? cs.filter(function (c) { return c.state !== 'left'; }).length : null;
+      if (srt.key === 'value') return squadValue(uc);
+      if (srt.key.indexOf('card:') === 0) { var c = cs && cs.filter(function (x) { return x.code === srt.key.slice(5) && x.state !== 'left'; })[0]; return c ? -(Number(c.round) || 999) : null; }
+      return -(Number(t.rank) || 999);
+    };
+    var rowsOrder = order.slice().sort(function (a, b) {
+      var x = keyOf(a), y = keyOf(b), byRank = (a.rank || 999) - (b.rank || 999);
+      if (x == null || y == null) return x == null && y == null ? byRank : x == null ? 1 : -1; // okänt sist
+      return srt.dir * (y - x) || byRank;
+    });
+    var sortTh = function (key, label, tip, cls) {
+      var on = srt.key === key;
+      return '<th class="' + (cls || '') + '"><button class="sz-sort' + (on ? ' on' : '') + '" data-szsort="' + key + '" title="' + esc(tip) + '">' + label + (on ? (srt.dir > 0 ? ' ▾' : ' ▴') : '') + '</button></th>';
+    };
+    var rows = rowsOrder.map(function (t) {
       var d = sea.teams[t.user_code], uc = t.user_code;
       var owner = [t.first_name, t.last_name].filter(Boolean).join(' ');
       var open = !!(S.szExpanded && S.szExpanded[uc]);
@@ -3171,10 +3193,10 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
         var cs = d.cards.slice().sort(function (a, b) { return (a.state === 'left') - (b.state === 'left') || (Number(a.round) || 99) - (Number(b.round) || 99); });
         chips = cs.map(function (c) {
           var sh = CARD_SHORT[c.code] || esc(c.name).slice(0, 2);
-          if (c.state === 'next') { active[c.name] = (active[c.name] || 0) + 1; return '<span class="sz sz-next" title="' + esc(c.name) + ': aktiverat inför omgång ' + c.round + '">★' + sh + '<i>' + c.round + '</i></span>'; }
+          if (c.state === 'next') { active[c.name] = (active[c.name] || 0) + 1; return '<span class="sz sz-next" title="' + esc(c.name) + ': aktiverat inför omgång ' + c.round + '">★ ' + esc(c.name) + ' <i>' + c.round + '</i></span>'; }
           if (c.state === 'used') {
             var now = running.indexOf(Number(c.round)) >= 0;
-            return '<span class="sz ' + (now ? 'sz-now' : 'sz-used') + '" title="' + esc(c.name) + ': ' + (now ? 'aktivt i pågående omgång ' + c.round : 'förbrukat' + (c.round ? ' i omgång ' + c.round : '')) + '">' + sh + (c.round ? '<i>' + c.round + '</i>' : '') + '</span>';
+            return '<span class="sz ' + (now ? 'sz-now' : 'sz-used') + '" title="' + esc(c.name) + ': ' + (now ? 'aktivt i pågående omgång ' + c.round : 'förbrukat' + (c.round ? ' i omgång ' + c.round : '')) + '">' + esc(c.name) + (c.round ? ' <i>' + c.round + '</i>' : '') + '</span>';
           }
           return '<span class="sz sz-left" title="' + esc(c.name) + ': kvar">' + sh + '</span>';
         }).join('');
@@ -3193,12 +3215,16 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       (Object.keys(active).length ? ' – ' + Object.keys(active).map(function (k) { return esc(k) + ' ' + active[k]; }).join(', ') : '') + '.</div>' : '';
     if (lastL && done) summary += '<div class="sz-sum"><b>Omgång ' + lastL + ':</b> ' + nLast + ' av ' + done + ' lag spelade ett kort' +
       (Object.keys(inLast).length ? ' – ' + Object.keys(inLast).map(function (k) { return esc(k) + ' ' + inLast[k]; }).join(', ') : '') + '.</div>';
-    var legend = Object.keys(CARD_SHORT).map(function (k) { return CARD_SHORT[k] + ' = ' + FSL.CARDS[k]; }).join(' · ');
+    var legend = 'Kort kvar visas förkortade: ' + Object.keys(CARD_SHORT).map(function (k) { return CARD_SHORT[k] + ' = ' + FSL.CARDS[k]; }).join(' · ');
+    var cardSel = '<label class="small muted sz-cardsel">Sortera på kort: <select data-szcard><option value="">–</option>' +
+      Object.keys(FSL.CARDS).map(function (k) { return '<option value="' + k + '"' + (srt.key === 'card:' + k ? ' selected' : '') + '>' + esc(FSL.CARDS[k]) + '</option>'; }).join('') + '</select></label>';
     el.innerHTML = highlightsHtml() + '<div class="card"><h2>Säsongstabell</h2><p class="small muted">' +
       (FEATURES.seasonNext ? '<span class="sz sz-next">★ aktiverat inför nästa omgång</span> ' : '') + '<span class="sz sz-now">aktivt nu</span> <span class="sz sz-used">förbrukat</span> <span class="sz sz-left">kvar</span> · siffran = omgången</p>' +
-      summary + (done < S.teams.length ? '<p class="small muted"><span class="spin sm"></span> Hämtar säsongen: ' + done + ' av ' + S.teams.length + ' lag… (ett anrop i sekunden, fortsätter i bakgrunden)</p>' : '') +
-      '<div class="scroll"><table class="sz-t"><thead><tr><th class="n">#</th><th>Lag</th><th class="n" title="Bytesavdrag under säsongen (poäng)">Minus</th><th class="n" title="Coachkort kvar">Kort</th><th>Coachkort</th><th class="n" title="Spelarnas sammanlagda pris i omgång ' + esc(S.roundNo) + ', utan kassan">Truppvärde</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-      '<p class="small muted">' + legend + '. Tryck på ett lagnamn för hela laget. Korten läses ur varje låst omgång. ' + (FEATURES.seasonNext ? 'Aktiverade kort inför nästa omgång läses från fantasy.shl.se just nu.' : 'Kort som aktiverats inför nästa omgång visas först efter deadline.') + '</p></div>' +
+      summary + cardSel + (done < S.teams.length ? '<p class="small muted"><span class="spin sm"></span> Hämtar säsongen: ' + done + ' av ' + S.teams.length + ' lag… (ett anrop i sekunden, fortsätter i bakgrunden)</p>' : '') +
+      '<div class="scroll"><table class="sz-t"><thead><tr>' + sortTh('rank', '#', 'Sortera på placering', 'n') + '<th>Lag</th>' + sortTh('minus', 'Minus', 'Sortera på bytesavdrag under säsongen (poäng)', 'n') +
+      sortTh('cards', 'Kort', 'Sortera på antal använda coachkort (visar kvar/totalt)', 'n') + '<th>Coachkort</th>' +
+      sortTh('value', 'Truppvärde', 'Sortera på spelarnas sammanlagda pris i omgång ' + S.roundNo + ', utan kassan', 'n') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<p class="small muted">' + legend + '. Tryck på en kolumnrubrik för att sortera (en gång till vänder ordningen). Tryck på ett lagnamn för hela laget. Korten läses ur varje låst omgång. ' + (FEATURES.seasonNext ? 'Aktiverade kort inför nästa omgång läses från fantasy.shl.se just nu.' : 'Kort som aktiverats inför nästa omgång visas först efter deadline.') + '</p></div>' +
       minusHtml(order, sea);
   }
 
@@ -4766,6 +4792,10 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     if (first && S.landTeams && Object.keys(S.landTeams).length) first.click(); else landingSearch(false);
   });
   $('#lName').addEventListener('input', function () { clearTimeout(landTimer); landTimer = setTimeout(function () { landingSearch(true); }, 350); });
+  document.addEventListener('change', function (ev) {
+    var sel = ev.target && ev.target.closest && ev.target.closest('[data-szcard]'); if (!sel) return;
+    S.szSort = sel.value ? { key: 'card:' + sel.value, dir: 1 } : { key: 'rank', dir: 1 }; renderSeason();
+  });
   $('#round').addEventListener('change', function () { var t = ++S.token; S.games = {}; loadRound(Number(this.value), t, { team: S.myUc }); });
   $('#leagueSel').addEventListener('change', function () {
     if (this.value === '__guest') { this.value = S.league; renderGuests(); openSettings(); var gi = $('#guestId'); if (gi) setTimeout(function () { gi.focus(); }, 50); return; }
@@ -4902,6 +4932,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     }
     var p = ev.target.closest('[data-pid]'); if (p) { showOwners(p.getAttribute('data-pid')); return; }
     var pk = ev.target.closest('[data-pickleague]'); if (pk) { var lid = pk.getAttribute('data-pickleague'); setHome(lid); $('#league').value = lid; S.myUc = null; S.rivalUc = null; S.sort = 'rank'; start({ ownCode: !!S.pickOwn }); return; }
+    var ss = ev.target.closest('[data-szsort]'); if (ss) { var sk2 = ss.getAttribute('data-szsort'), cur = S.szSort || { key: 'rank', dir: 1 }; S.szSort = { key: sk2, dir: cur.key === sk2 ? -cur.dir : 1 }; renderSeason(); return; }
     var sx = ev.target.closest('[data-szexpand]'); if (sx) { var sk = sx.getAttribute('data-szexpand'); S.szExpanded = S.szExpanded || {}; S.szExpanded[sk] = !S.szExpanded[sk]; renderSeason(); if (S.szExpanded[sk]) freshen(sk); return; }
     var x = ev.target.closest('[data-expand]'); if (x) { var k = x.getAttribute('data-expand'); S.expanded[k] = !S.expanded[k]; renderLeague(); if (S.expanded[k]) freshen(k); return; }
     var r = ev.target.closest('[data-rival]'); if (r) { S.rivalUc = r.getAttribute('data-rival'); selectTab('rival'); renderRival(); }
