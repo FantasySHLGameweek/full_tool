@@ -725,7 +725,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
 <aside class="ad-slot" data-slot="footer" aria-label="Annons" hidden></aside>
 <section id="selftest" class="card hidden"></section>
 
-<p class="foot">Fantasy Rinken v2.2.21 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
+<p class="foot">Fantasy Rinken v2.2.22 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
 </main>
 
 <dialog id="shareDlg" class="sharedlg">
@@ -3055,7 +3055,13 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       if (!e || e.status !== 'ok' || !pe) return;
       var d = FSL.transfersDiff(pe.status === 'ok' ? pe.players : [], e.players);
       if (d.newCoach) return;
-      var noIce = function (p, r) { return clubGames(p.club_id, r.from, r.to) > 0 && iceGames(p, r.from, r.to) === 0; };
+      // Utan istid i perioden fast klubben spelat. Hittas spelaren inte alls i Statnet (annat namn) krävs att Fantasy SHL gav 0 p,
+      // annars räknas han inte (hellre missa någon än peka ut fel lag).
+      var noIce = function (p, r) {
+        if (!clubGames(p.club_id, r.from, r.to)) return false;
+        var n = iceGames(p, r.from, r.to); if (n == null || n > 0) return false;
+        return FSL.snLookup(S.snIdx, p.name, p.club_id, '', '').length > 0 || (p.base != null && Number(p.base) === 0);
+      };
       if (d.in.length) {
         var gone = d.out.filter(function (p) { return noIce(p, prev); }); // spelade inte förra omgången fast klubben spelade
         if (gone.length) out.injured.push({ name: t.team_name, n: gone.length, who: gone.map(function (p) { return p.name; }) });
@@ -3064,7 +3070,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
           if (!g.unknown && g.net > 0) out.payoff.push({ name: t.team_name, value: g.net });
         }
       } else {
-        var idle = e.players.filter(function (p) { return noIce(p, cur); });
+        var idle = e.players.filter(function (p) { return p.group !== 'BENCH' && !(p.benched === true || p.benched === 1 || p.benched === '1') && noIce(p, cur); }); // bara spelare i kedjorna, inte bänken
         if (idle.length) out.idle.push({ name: t.team_name, n: idle.length, who: idle.map(function (p) { return p.name; }) });
       }
     });
@@ -3109,7 +3115,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
       '</tbody></table></div>' + (loading ? '<p class="small muted"><span class="spin sm"></span> Alla lag är inte hämtade än – listan fylls på.</p>' : '') +
       '<p class="small muted">Lyft och tapp gäller placeringen i totaltabellen mot förra veckan. Bänkpoäng = grundpoäng för bänkspelare som inte räknades. Bästa bytet = inbytta − utbytta − avdrag, som i fliken Byten. ' +
       'Rätt kapten = kaptenen tog flest grundpoäng av spelarna i kedjorna. Veckans sänke = lägsta poängen bland spelare som något lag äger. ' +
-      (hasPrev ? 'Minusbytet som bar = laget fick bytesavdrag men de inbytta tog mer än de utbytta plus avdraget, och de utbytta spelade. Aktiv manager = bytte ut spelare som inte fick istid förra omgången fast klubben spelade (skadade eller petade). Sover vid ratten = inga byten, men spelare i truppen utan istid fast klubben spelat. ' : '') +
+      (hasPrev ? 'Minusbytet som bar = laget fick bytesavdrag men de inbytta tog mer än de utbytta plus avdraget, och de utbytta spelade. Aktiv manager = bytte ut spelare som inte fick istid förra omgången fast klubben spelade (skadade eller petade). Sover vid ratten = inga byten, men spelare i kedjorna (inte bänken) utan istid fast klubben spelat. ' : '') +
       (hasPrev && !S.snIdx ? 'Statnet-statistiken är inte hämtad än, så de tre sista fylls i senare.' : '') + '</p></div>';
   }
   var CARD_SHORT = { FREE_EXCHANGE: 'FB', TOP_TEAM: 'TL', ATTACK: 'AN', DEFENSE: 'FÖ', JUNIORS: 'JU', VETERANS: 'VE' };
