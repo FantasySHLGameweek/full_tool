@@ -730,7 +730,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
 <aside class="ad-slot" data-slot="footer" aria-label="Annons" hidden></aside>
 <section id="selftest" class="card hidden"></section>
 
-<p class="foot">Fantasy Rinken v2.2.30 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
+<p class="foot">Fantasy Rinken v2.2.31 · Verktyget visualiserar ditt Fantasy SHL-lags insamlade poäng, bonusar och statistik för att ge dig en tydlig och smidig översikt över hur dina spelare presterar. Statistik: Statnet AB via shl.se. Inga inloggningar eller cookies. · <a href="https://fantasyrinken.se/integritet.html">Integritet och kontakt</a></p>
 </main>
 
 <dialog id="shareDlg" class="sharedlg">
@@ -3164,14 +3164,24 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     if (!known.length) return '';
     var full = known.filter(function (m) { return m.known >= m.all; }), hi = known[0].total, lo = full.length ? full[full.length - 1].total : -1;
     var names = function (v, list) { return (list || known).filter(function (m) { return m.total === v; }).map(function (m) { return '<b>' + esc(m.name) + '</b>'; }).join(', '); };
-    var rows = known.map(function (m) {
+    // Sortering: Lag (A–Ö), Avdrag, Omg, Byten – tryck på rubriken, en gång till vänder ordningen.
+    var ms = S.mnSort || { key: 'total', dir: 1 };
+    var sorted = known.slice().sort(function (a, b) {
+      var r = ms.key === 'name' ? String(a.name).localeCompare(String(b.name), 'sv') : (b[ms.key] - a[ms.key]);
+      return ms.dir * r || (b.total - a.total) || String(a.name).localeCompare(String(b.name), 'sv');
+    });
+    var th = function (key, label, tip, cls) {
+      var on = ms.key === key;
+      return '<th class="' + (cls || '') + '"><button class="sz-sort' + (on ? ' on' : '') + '" data-mnsort="' + key + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + label + (on ? (ms.dir > 0 ? ' ▾' : ' ▴') : '') + '</button></th>';
+    };
+    var rows = sorted.map(function (m) {
       var tag = m.total === hi && hi > 0 ? ' <span class="sz sz-used">mest</span>' : m.total === lo && lo < hi && m.known >= m.all ? ' <span class="sz sz-left">minst</span>' : '';
       return '<tr' + (m.uc === S.myUc ? ' class="me"' : '') + '><td>' + esc(m.name) + tag + '</td><td class="n">' + (m.total ? '<b class="neg">−' + m.total + ' p</b>' : '0 p') + (m.known < m.all ? ' <span class="muted" title="Alla omgångar är inte lästa än">*</span>' : '') + '</td><td class="n">' + m.rounds + '</td><td class="n">' + m.used + '</td></tr>';
     }).join('');
     return '<div class="card"><h2>Minusbyten under säsongen</h2>' +
       '<div class="sz-sum">' + (hi > 0 ? '<b>Mest minus:</b> ' + names(hi) + ' (−' + hi + ' p). ' : '') + (lo >= 0 ? '<b>' + (lo === 0 ? 'Aldrig ett minusbyte' : 'Minst minus') + ':</b> ' + names(lo, full) + (lo ? ' (−' + lo + ' p)' : '') + '.' : '') + '</div>' +
-      '<div class="scroll"><table class="sz-t"><thead><tr><th>Lag</th><th class="n">Avdrag</th><th class="n" title="Omgångar med bytesavdrag">Omg</th><th class="n" title="Byten totalt, utan omgången med Fria byten">Byten</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-      '<p class="small muted">Avdrag = Fantasy SHL:s egna minuspoäng för byten utöver de fria, summerat över alla låsta omgångar. Byten räknas utan omgången med kortet Fria byten.' + (known.length < list.length ? ' Alla lag är inte hämtade än.' : '') + '</p></div>';
+      '<div class="scroll"><table class="sz-t"><thead><tr>' + th('name', 'Lag', 'Sortera på lagnamn') + th('total', 'Avdrag', 'Sortera på avdrag under säsongen', 'n') + th('rounds', 'Omg', 'Sortera på antal omgångar med bytesavdrag', 'n') + th('used', 'Byten', 'Sortera på antal byten (utan omgången med Fria byten)', 'n') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<p class="small muted">Avdrag = Fantasy SHL:s egna minuspoäng för byten utöver de fria, summerat över alla låsta omgångar. Byten räknas utan omgången med kortet Fria byten. Tryck på en rubrik för att sortera.' + (known.length < list.length ? ' Alla lag är inte hämtade än.' : '') + '</p></div>';
   }
   function renderSeason() {
     var el = $('#tab-season'); if (!el) return;
@@ -4952,6 +4962,7 @@ html.fr-modal,html.fr-modal body{overflow:hidden}
     var ht = ev.target.closest('[data-hlteam]'); if (ht) { showTeam(ht.getAttribute('data-hlteam')); return; }
     var p = ev.target.closest('[data-pid]'); if (p) { S.openTeam = null; showOwners(p.getAttribute('data-pid')); return; }
     var pk = ev.target.closest('[data-pickleague]'); if (pk) { var lid = pk.getAttribute('data-pickleague'); setHome(lid); $('#league').value = lid; S.myUc = null; S.rivalUc = null; S.sort = 'rank'; start({ ownCode: !!S.pickOwn }); return; }
+    var mn = ev.target.closest('[data-mnsort]'); if (mn) { var mk2 = mn.getAttribute('data-mnsort'), mc = S.mnSort || { key: 'total', dir: 1 }; S.mnSort = { key: mk2, dir: mc.key === mk2 ? -mc.dir : 1 }; renderSeason(); return; }
     var ss = ev.target.closest('[data-szsort]'); if (ss) { var sk2 = ss.getAttribute('data-szsort'), cur = S.szSort || { key: 'rank', dir: 1 }; S.szSort = { key: sk2, dir: cur.key === sk2 ? -cur.dir : 1 }; renderSeason(); return; }
     var sx = ev.target.closest('[data-szexpand]'); if (sx) { var sk = sx.getAttribute('data-szexpand'); S.szExpanded = S.szExpanded || {}; S.szExpanded[sk] = !S.szExpanded[sk]; renderSeason(); if (S.szExpanded[sk]) freshen(sk); return; }
     var x = ev.target.closest('[data-expand]'); if (x) { var k = x.getAttribute('data-expand'); S.expanded[k] = !S.expanded[k]; renderLeague(); if (S.expanded[k]) freshen(k); return; }
